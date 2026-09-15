@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #141414;
+  --surface: #1c1c1c;
+  --surface-2: #242424;
+  --border: #2e2e2e;
+  --text: #f3f3f3;
+  --muted: #9a9a9a;
+  --accent: #c4453c;
+  --accent-hover: #d4544a;
+  --success: #3d9a6a;
+  --warning: #c9a227;
+  --danger: #c4453c;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #e6e2dc;
+  --surface: #efebe4;
+  --surface-2: #e0dbd3;
+  --border: #c9c2b8;
+  --text: #2c2824;
+  --muted: #6e675e;
+  --accent: #a63a33;
+  --accent-hover: #b8473f;
+  --success: #2f7d54;
+  --warning: #8f7214;
+  --danger: #a63a33;
+  --shadow: 0 8px 24px rgba(44, 40, 36, 0.08);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+textarea:focus-visible,
+input:focus-visible {
+  outline: none;
+}
+
+.progress-fill {
+  transition: width 180ms linear;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3a3a3a;
+  border-radius: 8px;
+}
+
+:root[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: #c8c8ce;
+}

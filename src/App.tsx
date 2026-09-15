@@ -1,0 +1,1021 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  AnalyzeResult,
+  AppSettings,
+  BinaryVersions,
+  DiagnosticsInfo,
+  DownloadTask,
+  HistoryItem,
+  MediaFormat,
+  QualityOption,
+  ScheduledDownload,
+  VideoItem,
+  WatchNotice,
+  WatchedPlaylist,
+} from "./types";
+import { translate, type MessageKey } from "./i18n";
+import { api, onAppNotice, onClipboardUrls, onProgress, onScheduleUpdated, onStatus, onWatchNotice } from "./lib/tauri";
+import {
+  buildWatchVideosUrl,
+  extractVideoId,
+  mergeClipboardUrls,
+  parseInput,
+  playlistWatchUrl,
+  thumbnailFromId,
+  tryParseUrl,
+  videoIdsFromUrls,
+} from "./lib/validation";
+import { Header } from "./components/layout/Header";
+import { UrlInput } from "./components/download/UrlInput";
+import { EmptyState } from "./components/download/EmptyState";
+import { SelectionModal } from "./components/download/SelectionModal";
+import { QueueList } from "./components/queue/QueueList";
+import { SettingsModal } from "./components/settings/SettingsModal";
+import { DiagnosticsView } from "./components/diagnostics/DiagnosticsView";
+import { AboutView } from "./components/diagnostics/AboutView";
+import { HistoryView } from "./components/history/HistoryView";
+import { WatchView } from "./components/watch/WatchView";
+import { WatchNoticeModal } from "./components/watch/WatchNoticeModal";
+import { ScheduleView } from "./components/schedule/ScheduleView";
+import { Modal } from "./components/common/Modal";
+import { shouldAutoUpdateYtdlp } from "./lib/ytdlp-recovery";
+
+function videoFromHistory(item: HistoryItem): VideoItem {
+  const parsed = tryParseUrl(item.url);
+  const id = (parsed && extractVideoId(parsed)) || item.id;
+  return {
+    id,
+    url: item.url,
+    title: item.title,
+    thumbnail: item.thumbnail || (id ? thumbnailFromId(id) : null),
+    duration: null,
+    uploader: null,
+    webpageUrl: item.url,
+    playlistId: null,
+    playlistTitle: null,
+    playlistIndex: null,
+    availableQualities: [],
+    available: true,
+    unavailableReason: null,
+    selected: true,
+    audioLanguages: [],
+    selectedAudio: null,
+  };
+}
+
+function applyTheme(theme: AppSettings["theme"]) {
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const resolved = theme === "system" ? (prefersDark ? "dark" : "light") : theme;
+  document.documentElement.dataset.theme = resolved;
+}
+
+export default function App() {
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [draftSettings, setDraftSettings] = useState<AppSettings | null>(null);
+  const [input, setInput] = useState("");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [videos, setVideos] = useState<VideoItem[]>([]);
+  const [selectionOpen, setSelectionOpen] = useState(false);
+  const [format, setFormat] = useState<MediaFormat>("mp4");
+  const [quality, setQuality] = useState<QualityOption>("1080");
+  const [tasks, setTasks] = useState<DownloadTask[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsInfo | null>(null);
+  const [versions, setVersions] = useState<BinaryVersions | null>(null);
+  const [settingsStatus, setSettingsStatus] = useState<string | null>(null);
+  const [missingBinaries, setMissingBinaries] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyItems, setHistoryItems] = useState<HistoryItem[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<string | null>(null);
+  const [watchOpen, setWatchOpen] = useState(false);
+  const [watched, setWatched] = useState<WatchedPlaylist[]>([]);
+  const [watchChecking, setWatchChecking] = useState(false);
+  const [watchAdding, setWatchAdding] = useState(false);
+  const [watchError, setWatchError] = useState<string | null>(null);
+  const [watchNotice, setWatchNotice] = useState<WatchNotice | null>(null);
+  const [ytdlpUpdatedOpen, setYtdlpUpdatedOpen] = useState(false);
+  const [ytdlpUpdatedVersion, setYtdlpUpdatedVersion] = useState<string | null>(
+    null,
+  );
+  const [playlistLinkHint, setPlaylistLinkHint] = useState<string | null>(null);
+  const [schedules, setSchedules] = useState<ScheduledDownload[]>([]);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleStatus, setScheduleStatus] = useState<string | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [exportHint, setExportHint] = useState<string | null>(null);
+  const [appNotice, setAppNotice] = useState<{ title: string; body: string } | null>(
+    null,
+  );
+  const recovery = useRef({
+    inFlight: false,
+    lastAttempt: 0,
+    updatedThisSession: false,
+  });
+
+  const t = useCallback(
+    (key: MessageKey, vars?: Record<string, string | number>) =>
+      translate(settings?.language ?? "en", key, vars),
+    [settings?.language],
+  );
+
+  const recoverYtdlpIfNeeded = useCallback(async (reason: string) => {
+    if (!shouldAutoUpdateYtdlp(reason)) return;
+    const state = recovery.current;
+    if (state.inFlight || state.updatedThisSession) return;
+    if (Date.now() - state.lastAttempt < 15 * 60 * 1000) return;
+    state.inFlight = true;
+    state.lastAttempt = Date.now();
+    try {
+      const info = await api.checkYtdlpUpdate();
+      if (!info.updateAvailable) return;
+      const version = await api.updateYtdlp();
+      state.updatedThisSession = true;
+      const bins = await api.getBinaryVersions();
+      setVersions(bins);
+      setMissingBinaries(
+        !bins.ytdlp.installed || !bins.ffmpeg.installed || !bins.ffprobe.installed,
+      );
+      setYtdlpUpdatedVersion(version);
+      setYtdlpUpdatedOpen(true);
+      await api.retryFailed();
+      setTasks((current) =>
+        current.map((task) =>
+          task.status === "failed"
+            ? { ...task, status: "queued", error: null, progress: 0 }
+            : task,
+        ),
+      );
+    } catch {
+      // Settings still expose a manual update if recovery fails.
+    } finally {
+      state.inFlight = false;
+    }
+  }, []);
+  const recoverYtdlpRef = useRef(recoverYtdlpIfNeeded);
+  recoverYtdlpRef.current = recoverYtdlpIfNeeded;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const loaded = await api.getSettings();
+        if (cancelled) return;
+        setSettings(loaded);
+        setDraftSettings(loaded);
+        setFormat(loaded.defaultFormat);
+        setQuality(loaded.defaultQuality);
+        applyTheme(loaded.theme);
+        document.documentElement.lang = loaded.language;
+        const [queue, bins, watches, planned] = await Promise.all([
+          api.getQueue(),
+          api.getBinaryVersions(),
+          api.listWatchedPlaylists().catch(() => []),
+          api.listSchedules().catch(() => []),
+        ]);
+        if (cancelled) return;
+        setTasks(queue);
+        setWatched(watches);
+        setSchedules(planned);
+        let resolved = bins;
+        if (!bins.ytdlp.installed) {
+          try {
+            await api.updateYtdlp();
+            resolved = await api.getBinaryVersions();
+          } catch {
+            // Diagnostics will still show the missing component.
+          }
+        }
+        setVersions(resolved);
+        setMissingBinaries(
+          !resolved.ytdlp.installed || !resolved.ffmpeg.installed || !resolved.ffprobe.installed,
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (settings) applyTheme(settings.theme);
+  }, [settings?.theme]);
+
+  useEffect(() => {
+    if (!appNotice) return;
+    const timer = window.setTimeout(() => setAppNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [appNotice]);
+
+  useEffect(() => {
+    let disposed = false;
+    const unsubs: Array<() => void> = [];
+    const setup = async () => {
+      const progressUnsub = await onProgress((event) => {
+        setTasks((current) =>
+          current.map((task) =>
+            task.id === event.taskId
+              ? {
+                  ...task,
+                  status: event.status,
+                  progress: event.progress,
+                  downloadedBytes: event.downloadedBytes,
+                  totalBytes: event.totalBytes,
+                  speed: event.speed,
+                  eta: event.eta,
+                }
+              : task,
+          ),
+        );
+      });
+      if (disposed) {
+        progressUnsub();
+        return;
+      }
+      unsubs.push(progressUnsub);
+      const statusUnsub = await onStatus((event) => {
+        setTasks((current) =>
+          current.map((task) =>
+            task.id === event.taskId
+              ? {
+                  ...task,
+                  status: event.status,
+                  error: event.error,
+                  technicalDetails: event.technicalDetails,
+                  outputPath: event.outputPath ?? task.outputPath,
+                  progress: event.progress,
+                }
+              : task,
+          ),
+        );
+        if (event.status === "failed") {
+          void recoverYtdlpRef.current(
+            `${event.error ?? ""} ${event.technicalDetails ?? ""}`,
+          );
+        }
+      });
+      if (disposed) {
+        statusUnsub();
+        return;
+      }
+      unsubs.push(statusUnsub);
+      const watchUnsub = await onWatchNotice((notice) => {
+        setWatchNotice(notice);
+        void api.getQueue().then(setTasks);
+        void api.listWatchedPlaylists().then(setWatched);
+      });
+      if (disposed) {
+        watchUnsub();
+        return;
+      }
+      unsubs.push(watchUnsub);
+      const clipboardUnsub = await onClipboardUrls((urls) => {
+        setInput((current) => mergeClipboardUrls(current, urls));
+      });
+      if (disposed) {
+        clipboardUnsub();
+        return;
+      }
+      unsubs.push(clipboardUnsub);
+      const scheduleUnsub = await onScheduleUpdated(() => {
+        void api.listSchedules().then(setSchedules);
+        void api.getQueue().then(setTasks);
+      });
+      if (disposed) {
+        scheduleUnsub();
+        return;
+      }
+      unsubs.push(scheduleUnsub);
+      const noticeUnsub = await onAppNotice((title, body) => {
+        setAppNotice({ title, body });
+      });
+      if (disposed) {
+        noticeUnsub();
+        return;
+      }
+      unsubs.push(noticeUnsub);
+    };
+    void setup();
+    return () => {
+      disposed = true;
+      unsubs.forEach((fn) => fn());
+    };
+  }, []);
+
+  async function analyze() {
+    setError(null);
+    const parsed = parseInput(input);
+    if (!input.trim()) {
+      setError(t("emptyInput"));
+      return;
+    }
+    if (parsed.urls.length === 0 && parsed.queries.length === 0) {
+      setError(t("invalidUrl"));
+      return;
+    }
+    setAnalyzing(true);
+    try {
+      const result: AnalyzeResult = await api.analyzeUrls(
+        parsed.urls,
+        parsed.queries,
+      );
+      const next = result.videos.map((video) => ({
+        ...video,
+        selected: video.available,
+        audioLanguages: video.audioLanguages ?? [],
+        selectedAudio: video.selectedAudio ?? null,
+      }));
+      if (next.length === 0) {
+        setError(result.invalidUrls.length ? t("invalidUrl") : t("noVideosFound"));
+        return;
+      }
+      setVideos(next);
+      setSelectionOpen(true);
+      setPlaylistLinkHint(null);
+      setScheduleError(null);
+      setExportHint(null);
+      void probeAudioTracks(next);
+      if (result.invalidUrls.length) {
+        setError(t("invalidUrl"));
+      }
+    } catch (err) {
+      const message =
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : t("analyzeFailed");
+      setError(message);
+      void recoverYtdlpIfNeeded(message);
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  async function probeAudioTracks(items: VideoItem[]) {
+    const urls = items.filter((video) => video.available).map((video) => video.url);
+    if (!urls.length) return;
+    try {
+      const results = await api.probeAudioLanguages(urls);
+      const map = new Map(results.map((item) => [item.id, item.audioLanguages]));
+      setVideos((current) =>
+        current.map((video) => {
+          const languages = map.get(video.id);
+          return languages ? { ...video, audioLanguages: languages } : video;
+        }),
+      );
+    } catch {
+      // Keep the fast selection list even if language probing fails.
+    }
+  }
+
+  async function copyPlaylistLink(ids: string[]) {
+    const link = buildWatchVideosUrl(ids);
+    if (!link) {
+      setPlaylistLinkHint(t("playlistLinkNeedTwo"));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      // The generated URL is still placed in the input box.
+    }
+    setInput(link);
+    setPlaylistLinkHint(t("playlistLinkCopied"));
+    setError(null);
+  }
+
+  async function startDownload() {
+    const chosen = videos.filter((video) => video.selected && video.available);
+    if (!chosen.length) return;
+    const queued = await api.startDownloads({
+      videos: chosen,
+      format,
+      quality,
+    });
+    setSelectionOpen(false);
+    setVideos([]);
+    try {
+      setTasks(await api.getQueue());
+    } catch {
+      setTasks((current) => {
+        const incoming = new Map(queued.map((task) => [task.id, task]));
+        const others = current.filter((task) => !incoming.has(task.id));
+        return [...others, ...queued];
+      });
+    }
+  }
+
+  function selectedVideos() {
+    return videos.filter((video) => video.selected && video.available);
+  }
+
+  async function scheduleDownload(localValue: string) {
+    const chosen = selectedVideos();
+    if (!chosen.length) return;
+    const starts = new Date(localValue);
+    if (Number.isNaN(starts.getTime()) || starts.getTime() <= Date.now()) {
+      setScheduleError(t("scheduleNeedTime"));
+      return;
+    }
+    try {
+      await api.createSchedule({
+        videos: chosen,
+        format,
+        quality,
+        startsAt: starts.toISOString(),
+      });
+      setScheduleError(null);
+      setSelectionOpen(false);
+      setVideos([]);
+      setSchedules(await api.listSchedules());
+      setScheduleStatus(t("scheduleSaved"));
+      setScheduleOpen(true);
+    } catch (err) {
+      setScheduleError(
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : t("scheduleNeedTime"),
+      );
+    }
+  }
+
+  async function exportSelectedLinks(items = selectedVideos()) {
+    const urls = items
+      .map((video) => video.webpageUrl || video.url)
+      .filter(Boolean);
+    if (!urls.length) return;
+    try {
+      const path = await api.exportLinkList(urls);
+      if (path) {
+        setExportHint(t("linksExported"));
+        setScheduleStatus(t("linksExported"));
+      }
+    } catch (err) {
+      setExportHint(
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : t("analyzeFailed"),
+      );
+    }
+  }
+
+  async function persistSettings(next: AppSettings) {
+    const saved = await api.saveSettings(next);
+    setSettings(saved);
+    setDraftSettings(saved);
+    applyTheme(saved.theme);
+    document.documentElement.lang = saved.language;
+    setFormat(saved.defaultFormat);
+    setQuality(saved.defaultQuality);
+    setSettingsStatus(t("settingsSaved"));
+  }
+
+  async function loadDiagnostics() {
+    setDiagnostics(await api.getDiagnostics());
+    setVersions(await api.getBinaryVersions());
+  }
+
+  if (!settings || !draftSettings) {
+    return (
+      <div className="flex h-full items-center justify-center bg-bg text-muted">
+        ytDownloader
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col bg-bg text-text">
+      {appNotice ? (
+        <div className="pointer-events-none fixed top-4 right-4 z-[70] max-w-sm rounded-lg border border-border bg-surface px-4 py-3 shadow-[var(--shadow)]">
+          <div className="text-sm font-medium">{appNotice.title}</div>
+          <div className="mt-0.5 text-xs text-muted">{appNotice.body}</div>
+        </div>
+      ) : null}
+      <Header
+        t={t}
+        theme={settings.theme}
+        queueCount={tasks.length}
+        watchCount={watched.length}
+        scheduleCount={schedules.filter((item) => item.status === "pending").length}
+        onOpenSchedules={() => {
+          setScheduleStatus(null);
+          setScheduleOpen(true);
+          void api.listSchedules().then(setSchedules);
+        }}
+        onOpenHistory={() => {
+          setHistoryStatus(null);
+          setHistoryOpen(true);
+          void api.getHistory().then(setHistoryItems);
+        }}
+        onOpenWatch={() => {
+          setWatchError(null);
+          setWatchOpen(true);
+          void api.listWatchedPlaylists().then(setWatched);
+        }}
+        onToggleTheme={() => {
+          const next: AppSettings["theme"] =
+            settings.theme === "light" ? "dark" : "light";
+          const updated: AppSettings = { ...settings, theme: next };
+          setSettings(updated);
+          setDraftSettings((draft) =>
+            draft ? { ...draft, theme: next } : updated,
+          );
+          applyTheme(next);
+          void api.saveSettings(updated);
+        }}
+        onOpenSettings={() => {
+          setDraftSettings(settings);
+          setSettingsStatus(null);
+          setSettingsOpen(true);
+        }}
+      />
+      <UrlInput
+        value={input}
+        onChange={setInput}
+        onSubmit={() => void analyze()}
+        onCreatePlaylist={() =>
+          void copyPlaylistLink(videoIdsFromUrls(parseInput(input).urls))
+        }
+        analyzing={analyzing}
+        t={t}
+        error={error}
+      />
+      {missingBinaries ? (
+        <div className="mx-auto mt-4 flex max-w-xl items-center justify-between rounded-lg border border-border bg-surface px-4 py-3 text-sm">
+          <span>{t("missingComponent")}</span>
+          <button
+            type="button"
+            className="text-accent underline"
+            onClick={() => {
+              setDiagnosticsOpen(true);
+              void loadDiagnostics();
+            }}
+          >
+            {t("openDiagnostics")}
+          </button>
+        </div>
+      ) : null}
+
+      {tasks.length === 0 ? (
+        <EmptyState analyzing={analyzing} t={t} />
+      ) : (
+        <QueueList
+          tasks={tasks}
+          t={t}
+          onCancel={(id) => void api.cancelDownload(id)}
+          onRetry={(id) => {
+            void api.retryDownload(id);
+            setTasks((current) =>
+              current.map((task) =>
+                task.id === id
+                  ? { ...task, status: "queued", error: null, progress: 0 }
+                  : task,
+              ),
+            );
+          }}
+          onRemove={(id) => {
+            void api.removeDownload(id);
+            setTasks((current) => current.filter((task) => task.id !== id));
+          }}
+          onRetryFailed={() => {
+            void api.retryFailed();
+            setTasks((current) =>
+              current.map((task) =>
+                task.status === "failed"
+                  ? { ...task, status: "queued", error: null, progress: 0 }
+                  : task,
+              ),
+            );
+          }}
+          onCancelAll={() => void api.cancelAll()}
+          onClearCompleted={() => {
+            void api.clearCompleted();
+            setTasks((current) =>
+              current.filter(
+                (task) => task.status !== "completed" && task.status !== "skipped",
+              ),
+            );
+          }}
+          onOpenFile={(path) => void api.openFile(path)}
+          onOpenFolder={(path) => void api.openFolder(path)}
+          onPause={(id) => {
+            void api.pauseDownload(id);
+            setTasks((current) =>
+              current.map((task) =>
+                task.id === id &&
+                (task.status === "queued" ||
+                  task.status === "preparing" ||
+                  task.status === "downloading" ||
+                  task.status === "merging")
+                  ? { ...task, status: "paused" }
+                  : task,
+              ),
+            );
+          }}
+          onResume={(id) => {
+            void api.resumeDownload(id);
+            setTasks((current) =>
+              current.map((task) =>
+                task.id === id
+                  ? { ...task, status: "queued", error: null }
+                  : task,
+              ),
+            );
+          }}
+          onReorder={(ids) => {
+            void api.reorderQueue(ids);
+            setTasks((current) => {
+              const map = new Map(current.map((task) => [task.id, task]));
+              return ids
+                .map((id) => map.get(id))
+                .filter((task): task is DownloadTask => Boolean(task));
+            });
+          }}
+        />
+      )}
+
+      {selectionOpen ? (
+        <SelectionModal
+          videos={videos}
+          format={format}
+          quality={quality}
+          onFormatChange={setFormat}
+          onQualityChange={setQuality}
+          onToggle={(target) =>
+            setVideos((current) =>
+              current.map((video) =>
+                video.id === target.id &&
+                video.playlistId === target.playlistId &&
+                video.playlistIndex === target.playlistIndex &&
+                video.available
+                  ? { ...video, selected: !video.selected }
+                  : video,
+              ),
+            )
+          }
+          onSelectAll={() =>
+            setVideos((current) =>
+              current.map((video) =>
+                video.available ? { ...video, selected: true } : video,
+              ),
+            )
+          }
+          onClearAll={() =>
+            setVideos((current) =>
+              current.map((video) => ({ ...video, selected: false })),
+            )
+          }
+          onInvert={() =>
+            setVideos((current) =>
+              current.map((video) =>
+                video.available ? { ...video, selected: !video.selected } : video,
+              ),
+            )
+          }
+          onReorder={(ids) =>
+            setVideos((current) => {
+              const map = new Map(
+                current.map((video) => [
+                  `${video.playlistId ?? ""}::${video.id}::${video.playlistIndex ?? ""}`,
+                  video,
+                ]),
+              );
+              return ids
+                .map((id) => map.get(id))
+                .filter((video): video is VideoItem => Boolean(video));
+            })
+          }
+          onAudioChange={(id, code) =>
+            setVideos((current) =>
+              current.map((video) =>
+                video.id === id ? { ...video, selectedAudio: code } : video,
+              ),
+            )
+          }
+          onCreatePlaylistLink={() =>
+            void copyPlaylistLink(
+              videos
+                .filter((video) => video.selected && video.available)
+                .map((video) => video.id),
+            )
+          }
+          playlistLinkHint={playlistLinkHint}
+          onDownload={() => void startDownload()}
+          onSchedule={(localValue) => void scheduleDownload(localValue)}
+          onExportLinks={() => void exportSelectedLinks()}
+          exportHint={exportHint}
+          scheduleError={scheduleError}
+          onClose={() => {
+            setSelectionOpen(false);
+            setScheduleError(null);
+            setExportHint(null);
+          }}
+          watchingIds={watched.map((item) => item.id)}
+          onWatchPlaylist={(playlistId) => {
+            const group = videos.filter((video) => video.playlistId === playlistId);
+            const playlistTitle =
+              group.find((video) => video.playlistTitle)?.playlistTitle || "Playlist";
+            const already = watched.some((item) => item.id === playlistId);
+            if (already) {
+              void api.unwatchPlaylist(playlistId);
+              setWatched((current) =>
+                current.filter((item) => item.id !== playlistId),
+              );
+              return;
+            }
+            void api
+              .watchPlaylist({
+                id: playlistId,
+                title: playlistTitle,
+                url: `https://www.youtube.com/playlist?list=${playlistId}`,
+                videoIds: group.map((video) => video.id),
+                autoDownload: false,
+                format,
+                quality,
+              })
+              .then((saved) =>
+                setWatched((current) => [
+                  ...current.filter((item) => item.id !== saved.id),
+                  saved,
+                ]),
+              );
+          }}
+          t={t}
+        />
+      ) : null}
+
+      {settingsOpen ? (
+        <SettingsModal
+          settings={draftSettings}
+          versions={versions}
+          onChange={setDraftSettings}
+          onSave={() => void persistSettings(draftSettings)}
+          onBrowse={async () => {
+            const path = await api.chooseDownloadDirectory();
+            if (path) setDraftSettings({ ...draftSettings, downloadDirectory: path });
+          }}
+          onCheckUpdate={async () => {
+            const info = await api.checkYtdlpUpdate();
+            setSettingsStatus(
+              info.updateAvailable
+                ? t("updateAvailable", { version: info.latest ?? "" })
+                : t("upToDate"),
+            );
+          }}
+          onUpdateYtdlp={async () => {
+            try {
+              setSettingsStatus("Downloading yt-dlp...");
+              const version = await api.updateYtdlp();
+              setSettingsStatus(t("updateSuccess", { version }));
+              const bins = await api.getBinaryVersions();
+              setVersions(bins);
+              setMissingBinaries(
+                !bins.ytdlp.installed || !bins.ffmpeg.installed || !bins.ffprobe.installed,
+              );
+            } catch (err) {
+              setSettingsStatus(
+                typeof err === "string"
+                  ? err
+                  : err instanceof Error
+                    ? err.message
+                    : "Could not update yt-dlp.",
+              );
+            }
+          }}
+          onClearCache={async () => {
+            await api.clearYtdlpCache();
+            setSettingsStatus(t("cacheCleared"));
+          }}
+          onOpenAppFolder={() => void api.openAppDataFolder()}
+          onOpenDiagnostics={() => {
+            setSettingsOpen(false);
+            setDiagnosticsOpen(true);
+            void loadDiagnostics();
+          }}
+          onClose={() => setSettingsOpen(false)}
+          status={settingsStatus}
+          t={t}
+        />
+      ) : null}
+
+      {diagnosticsOpen ? (
+        <DiagnosticsView
+          info={diagnostics}
+          onCheckAgain={() => void loadDiagnostics()}
+          onOpenFolder={() => void api.openAppDataFolder()}
+          onInstallYtdlp={async () => {
+            try {
+              await api.updateYtdlp();
+              await loadDiagnostics();
+              const bins = await api.getBinaryVersions();
+              setVersions(bins);
+              setMissingBinaries(
+                !bins.ytdlp.installed || !bins.ffmpeg.installed || !bins.ffprobe.installed,
+              );
+            } catch {
+              await loadDiagnostics();
+            }
+          }}
+          onClose={() => setDiagnosticsOpen(false)}
+          t={t}
+        />
+      ) : null}
+
+      {historyOpen ? (
+        <HistoryView
+          items={historyItems}
+          status={historyStatus}
+          onClose={() => setHistoryOpen(false)}
+          onClear={() => {
+            void api.clearHistory();
+            setHistoryItems([]);
+          }}
+          onExport={async () => {
+            const path = await api.exportHistoryPdf();
+            if (path) setHistoryStatus(t("pdfExported"));
+          }}
+          onRedownload={async (item) => {
+            const queued = await api.startDownloads({
+              videos: [videoFromHistory(item)],
+              format,
+              quality,
+            });
+            setTasks((current) => [...current, ...queued]);
+            setHistoryOpen(false);
+          }}
+          onOpenFile={(path) => void api.openFile(path)}
+          t={t}
+        />
+      ) : null}
+
+      {scheduleOpen ? (
+        <ScheduleView
+          items={schedules}
+          status={scheduleStatus}
+          onClose={() => setScheduleOpen(false)}
+          onCancel={(id) => {
+            void api.cancelSchedule(id);
+            setSchedules((current) =>
+              current.map((item) =>
+                item.id === id ? { ...item, status: "cancelled" } : item,
+              ),
+            );
+          }}
+          onRemove={(id) => {
+            void api.removeSchedule(id);
+            setSchedules((current) => current.filter((item) => item.id !== id));
+          }}
+          onExport={(item) => void exportSelectedLinks(item.videos)}
+          t={t}
+        />
+      ) : null}
+
+      {watchOpen ? (
+        <WatchView
+          items={watched}
+          checking={watchChecking}
+          adding={watchAdding}
+          error={watchError}
+          onClose={() => setWatchOpen(false)}
+          onAdd={async (url, autoDownload) => {
+            setWatchError(null);
+            const playlistUrl = playlistWatchUrl(url);
+            if (!playlistUrl) {
+              setWatchError(t("notAPlaylist"));
+              return;
+            }
+            setWatchAdding(true);
+            try {
+              const result = await api.analyzeUrls([playlistUrl], []);
+              const playlist = result.playlists[0];
+              const playlistId =
+                playlist?.id ||
+                result.videos.find((video) => video.playlistId)?.playlistId;
+              if (!playlistId) {
+                setWatchError(t("notAPlaylist"));
+                return;
+              }
+              const saved = await api.watchPlaylist({
+                id: playlistId,
+                title: playlist?.title || result.videos[0]?.playlistTitle || "Playlist",
+                url: playlistUrl,
+                videoIds: result.videos.map((video) => video.id),
+                autoDownload,
+                format,
+                quality,
+              });
+              setWatched((current) => [
+                ...current.filter((item) => item.id !== saved.id),
+                saved,
+              ]);
+            } catch (err) {
+              setWatchError(
+                typeof err === "string"
+                  ? err
+                  : err instanceof Error
+                    ? err.message
+                    : t("analyzeFailed"),
+              );
+            } finally {
+              setWatchAdding(false);
+            }
+          }}
+          onCheck={async () => {
+            setWatchChecking(true);
+            try {
+              const notices = await api.checkWatchedPlaylists();
+              setWatched(await api.listWatchedPlaylists());
+              if (notices[0]) setWatchNotice(notices[0]);
+            } finally {
+              setWatchChecking(false);
+            }
+          }}
+          onRemove={(id) => {
+            void api.unwatchPlaylist(id);
+            setWatched((current) => current.filter((item) => item.id !== id));
+          }}
+          onToggleAuto={(id, enabled) => {
+            void api.setWatchAutoDownload(id, enabled);
+            setWatched((current) =>
+              current.map((item) =>
+                item.id === id ? { ...item, autoDownload: enabled } : item,
+              ),
+            );
+          }}
+          t={t}
+        />
+      ) : null}
+
+      {watchNotice ? (
+        <WatchNoticeModal
+          notice={watchNotice}
+          onClose={() => setWatchNotice(null)}
+          onDownload={async () => {
+            const queued = await api.startDownloads({
+              videos: watchNotice.videos.map((video) => ({
+                ...video,
+                selected: true,
+              })),
+              format: watchNotice.playlist.format,
+              quality: watchNotice.playlist.quality,
+            });
+            setTasks((current) => [...current, ...queued]);
+            setWatchNotice(null);
+          }}
+          t={t}
+        />
+      ) : null}
+
+      {aboutOpen ? (
+        <AboutView
+          versions={versions}
+          onClose={() => setAboutOpen(false)}
+          t={t}
+        />
+      ) : null}
+
+      {ytdlpUpdatedOpen ? (
+        <Modal
+          title={t("ytdlpAutoUpdatedTitle")}
+          onClose={() => setYtdlpUpdatedOpen(false)}
+          widthClass="w-[420px]"
+          footer={
+            <div className="flex justify-end">
+              <button
+                type="button"
+                className="rounded-md bg-accent px-4 py-2 text-sm text-white"
+                onClick={() => setYtdlpUpdatedOpen(false)}
+              >
+                {t("close")}
+              </button>
+            </div>
+          }
+        >
+          <p className="text-sm">
+            {t("ytdlpAutoUpdated", { version: ytdlpUpdatedVersion ?? "" })}
+          </p>
+          <p className="mt-3 text-sm text-muted">{t("ytdlpAutoUpdatedRetry")}</p>
+        </Modal>
+      ) : null}
+
+      <button
+        type="button"
+        className="fixed right-4 bottom-4 text-xs text-muted hover:text-text"
+        onClick={() => setAboutOpen(true)}
+      >
+        {t("about")}
+      </button>
+    </div>
+  );
+}
