@@ -137,6 +137,74 @@ pub fn find_downloaded_file(settings: &AppSettings, task: &DownloadTask) -> Opti
     best.map(|(_, path)| path.to_string_lossy().into_owned())
 }
 
+
+/// Shortest edge in pixels — matches how people label 720p for landscape and portrait.
+pub fn delivered_quality_height(width: u32, height: u32) -> u32 {
+    width.min(height)
+}
+
+pub fn parse_requested_height(quality: &str) -> Option<u32> {
+    if quality.eq_ignore_ascii_case("best") {
+        return None;
+    }
+    quality.parse().ok().filter(|h| *h > 0)
+}
+
+/// True when the file is materially below the requested ladder step (allows ~10% slack).
+pub fn quality_below_requested(requested: u32, width: u32, height: u32) -> bool {
+    let delivered = delivered_quality_height(width, height);
+    let floor = requested.saturating_mul(9) / 10;
+    delivered < floor
+}
+
+pub fn quality_mismatch_tag(requested: &str, delivered_height: u32) -> String {
+    let requested_tag = quality_filename_tag(requested);
+    format!("{requested_tag}→{delivered_height}p")
+}
+
+/// Replace a trailing `[720p]` / `[best]` quality tag in the filename with `actual_tag`.
+pub fn rename_quality_tag(path: &Path, requested: &str, actual_tag: &str) -> Result<PathBuf, String> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Invalid output filename".to_string())?;
+    let requested_tag = quality_filename_tag(requested);
+    let needle = format!("[{requested_tag}]");
+    let replacement = format!("[{actual_tag}]");
+    let new_name = if name.contains(&needle) {
+        name.replacen(&needle, &replacement, 1)
+    } else if let Some((stem, ext)) = name.rsplit_once('.') {
+        format!("{stem} {replacement}.{ext}")
+    } else {
+        format!("{name} {replacement}")
+    };
+    if new_name == name {
+        return Ok(path.to_path_buf());
+    }
+    let dest = parent.join(&new_name);
+    if dest.exists() {
+        return Err(format!("Target already exists: {}", dest.display()));
+    }
+    std::fs::rename(path, &dest).map_err(|e| e.to_string())?;
+    Ok(dest)
+}
+
+pub fn quality_fallback_warning(language: &str, requested: &str, width: u32, height: u32) -> String {
+    let delivered = delivered_quality_height(width, height);
+    let pt = language.to_ascii_lowercase().starts_with("pt");
+    if pt {
+        format!(
+            "Pediste {requested}p, mas o YouTube só entregou {delivered}p ({width}×{height}). Ficheiro renomeado."
+        )
+    } else {
+        format!(
+            "You asked for {requested}p, but YouTube only delivered {delivered}p ({width}×{height}). File renamed."
+        )
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,4 +306,25 @@ mod tests {
         assert!(is_final_media_path(r"C:\dl\video [abc].mp4", "mp4"));
         assert!(!is_final_media_path(r"C:\dl\video.f401.mp4", "mp4"));
     }
+
+    #[test]
+    fn delivered_height_uses_short_edge() {
+        assert_eq!(delivered_quality_height(1280, 720), 720);
+        assert_eq!(delivered_quality_height(720, 1280), 720);
+        assert_eq!(delivered_quality_height(640, 360), 360);
+    }
+
+    #[test]
+    fn below_requested_allows_small_slack() {
+        assert!(!quality_below_requested(720, 1280, 720));
+        assert!(quality_below_requested(720, 640, 360));
+        assert!(quality_below_requested(1080, 1280, 720));
+        assert!(!quality_below_requested(720, 1280, 700)); // within 10%
+    }
+
+    #[test]
+    fn mismatch_tag_shows_requested_to_actual() {
+        assert_eq!(quality_mismatch_tag("720", 360), "720p→360p");
+    }
+
 }
