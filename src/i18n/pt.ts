@@ -39,6 +39,7 @@ export const pt: typeof en = {
   downloading: "A descarregar...",
   merging: "A juntar áudio e vídeo...",
   completed: "Concluído",
+  completedWithWarning: "Concluído com qualidade inferior",
   failed: "Falhou",
   cancelled: "Cancelado",
   skipped: "Já descarregado",

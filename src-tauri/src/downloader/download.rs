@@ -5,11 +5,14 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use tauri::{AppHandle, Emitter};
 
-use crate::binaries::{resolve_ffmpeg, resolve_ytdlp, to_forward_slashes};
+use crate::binaries::{resolve_ffmpeg, resolve_ffprobe, resolve_ytdlp, to_forward_slashes};
 use crate::downloader::format::build_format_selector;
 use crate::downloader::output::{
     build_output_path, find_downloaded_file, is_final_media_path, is_intermediate_media_path,
+    parse_requested_height, quality_below_requested, quality_fallback_warning,
+    quality_mismatch_tag, rename_quality_tag,
 };
+use crate::media::ffmpeg::probe_video;
 use crate::downloader::progress::{parse_line, ProgressKind, ProgressMapper};
 use crate::downloader::runner::{debug_args_preview, YtDlpRunner};
 use crate::errors::{map_ytdlp_error, truncate_log, AppError};
@@ -274,9 +277,9 @@ impl DownloadService {
         if updated.output_path.as_ref().is_some_and(|path| {
             std::path::Path::new(path).is_file() && is_final_media_path(path, &task.format)
         }) {
+            apply_quality_verification(app, settings, task, &mut updated).await;
             updated.status = DownloadStatus::Completed;
             updated.progress = 100.0;
-            updated.error = None;
             updated.completed_at = Some(Local::now().to_rfc3339());
             emit_status(app, &updated);
             if let Ok(temp) = settings::app_temp_dir(app) {
@@ -298,9 +301,12 @@ impl DownloadService {
             return Ok(updated);
         }
 
+        if let Some(path) = find_downloaded_file(settings, &updated) {
+            updated.output_path = Some(path);
+        }
+        apply_quality_verification(app, settings, task, &mut updated).await;
         updated.status = DownloadStatus::Completed;
         updated.progress = 100.0;
-        updated.error = None;
         updated.completed_at = Some(Local::now().to_rfc3339());
         emit_status(app, &updated);
         if let Ok(temp) = settings::app_temp_dir(app) {
@@ -308,6 +314,64 @@ impl DownloadService {
         }
         Ok(updated)
     }
+}
+
+async fn apply_quality_verification(
+    app: &AppHandle,
+    settings: &AppSettings,
+    task: &DownloadTask,
+    updated: &mut DownloadTask,
+) {
+    if task.format == "mp3" {
+        updated.error = None;
+        return;
+    }
+    let Some(requested) = parse_requested_height(&task.quality) else {
+        updated.error = None;
+        return;
+    };
+    let Some(path_str) = updated.output_path.clone() else {
+        updated.error = None;
+        return;
+    };
+    let path = std::path::Path::new(&path_str);
+    if !path.is_file() {
+        updated.error = None;
+        return;
+    }
+    let Ok(ffprobe) = resolve_ffprobe(app) else {
+        updated.error = None;
+        return;
+    };
+    let Some(probe) = probe_video(path, &ffprobe).await else {
+        updated.error = None;
+        return;
+    };
+    if !quality_below_requested(requested, probe.width, probe.height) {
+        // Still rewrite the tag to the true delivered height when it matches
+        // (keeps filenames honest if yt-dlp wrote a different ladder step above).
+        updated.error = None;
+        return;
+    }
+    let actual_tag = quality_mismatch_tag(&task.quality, delivered_height(probe.width, probe.height));
+    match rename_quality_tag(path, &task.quality, &actual_tag) {
+        Ok(new_path) => {
+            updated.output_path = Some(new_path.to_string_lossy().into_owned());
+        }
+        Err(err) => {
+            logging::log(app, "warn", &format!("quality rename failed: {err}"));
+        }
+    }
+    updated.error = Some(quality_fallback_warning(
+        &settings.language,
+        &task.quality,
+        probe.width,
+        probe.height,
+    ));
+}
+
+fn delivered_height(width: u32, height: u32) -> u32 {
+    crate::downloader::output::delivered_quality_height(width, height)
 }
 
 fn is_retryable(task: &DownloadTask) -> bool {

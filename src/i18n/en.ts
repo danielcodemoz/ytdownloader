@@ -37,6 +37,7 @@ export const en = {
   downloading: "Downloading...",
   merging: "Merging audio and video...",
   completed: "Completed",
+  completedWithWarning: "Completed with lower quality",
   failed: "Failed",
   cancelled: "Cancelled",
   skipped: "Already downloaded",

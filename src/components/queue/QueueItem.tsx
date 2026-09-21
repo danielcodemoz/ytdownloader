@@ -313,9 +313,16 @@ export function QueueItem({
           ) : (
             <div className="mt-2 flex items-center gap-2 text-xs">
               {task.status === "completed" ? (
-                <span className="flex items-center gap-1 text-success">
-                  <Check size={14} /> {t("completed")}
-                </span>
+                task.error ? (
+                  <span className="flex items-center gap-1 text-amber-500">
+                    <AlertTriangle size={14} /> {t("completedWithWarning")}
+                    <span className="text-muted">— {task.error}</span>
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1 text-success">
+                    <Check size={14} /> {t("completed")}
+                  </span>
+                )
               ) : null}
               {task.status === "failed" ? (
                 <span className="flex items-center gap-1 text-danger">
