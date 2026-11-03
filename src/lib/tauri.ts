@@ -20,6 +20,9 @@ import type {
   YtdlpUpdateInfo,
   FFmpegJob,
   MediaInfo,
+  ToolRequest,
+  DownloadStats,
+  AppUpdateInfo,
 } from "../types";
 
 export async function invokeCmd<T>(
@@ -89,54 +92,25 @@ export const api = {
   getLogs: () => invokeCmd<LogEntry[]>("get_logs"),
   ffmpegGetMediaInfo: (path: string) =>
     invokeCmd<MediaInfo>("ffmpeg_get_media_info", { path }),
-  ffmpegTrimVideo: (request: {
-    inputPath: string;
-    outputPath: string;
-    startTime: number;
-    endTime: number;
-    fastCopy: boolean;
-  }) => invokeCmd<string>("ffmpeg_trim_video", { request }),
-  ffmpegCompressVideo: (request: {
-    inputPath: string;
-    outputPath: string;
-    targetSizeMb: number | null;
-    qualityPreset: string | null;
-  }) => invokeCmd<string>("ffmpeg_compress_video", { request }),
-  ffmpegConvertFormat: (request: {
-    inputPath: string;
-    outputPath: string;
-    format: string;
-  }) => invokeCmd<string>("ffmpeg_convert_format", { request }),
-  ffmpegCreateGif: (request: {
-    inputPath: string;
-    outputPath: string;
-    fps: number;
-    width: number;
-    startTime: number;
-    duration: number;
-  }) => invokeCmd<string>("ffmpeg_create_gif", { request }),
-  ffmpegExtractAudio: (request: {
-    inputPath: string;
-    outputPath: string;
-    format: string;
-  }) => invokeCmd<string>("ffmpeg_extract_audio", { request }),
-  ffmpegResizeVideo: (request: {
-    inputPath: string;
-    outputPath: string;
-    width: number;
-    height: number;
-  }) => invokeCmd<string>("ffmpeg_resize_video", { request }),
-  ffmpegRemoveAudio: (inputPath: string, outputPath: string) =>
-    invokeCmd<string>("ffmpeg_remove_audio", { inputPath, outputPath }),
-  ffmpegGetJob: (jobId: string) =>
-    invokeCmd<FFmpegJob | null>("ffmpeg_get_job", { jobId }),
+  toolsStartJob: (request: ToolRequest) =>
+    invokeCmd<FFmpegJob>("tools_start_job", { request }),
+  toolsCancelJob: (jobId: string) =>
+    invokeCmd<void>("tools_cancel_job", { jobId }),
   ffmpegListJobs: () => invokeCmd<FFmpegJob[]>("ffmpeg_list_jobs"),
   ffmpegRemoveJob: (jobId: string) =>
     invokeCmd<void>("ffmpeg_remove_job", { jobId }),
-  chooseFile: (options: { title: string; filters?: { name: string; extensions: string[] }[] }) =>
-    invokeCmd<string | null>("choose_file", options),
-  saveFile: (options: { title: string; defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) =>
-    invokeCmd<string | null>("save_file", options),
+  chooseFile: (options: {
+    title: string;
+    filters?: { name: string; extensions: string[] }[];
+  }) => invokeCmd<string | null>("choose_file", options),
+  saveFile: (options: {
+    title: string;
+    defaultPath?: string;
+    filters?: { name: string; extensions: string[] }[];
+  }) => invokeCmd<string | null>("save_file", options),
+  getDownloadStats: () => invokeCmd<DownloadStats>("get_download_stats"),
+  appCheckUpdate: () => invokeCmd<AppUpdateInfo>("app_check_update"),
+  appInstallUpdate: () => invokeCmd<void>("app_install_update"),
 };
 
 export function onProgress(
@@ -196,4 +170,21 @@ export function onAnalyzeProgress(
       handler(event.payload.current, event.payload.total, event.payload.message);
     },
   );
+}
+
+export function onToolJob(handler: (job: FFmpegJob) => void): Promise<UnlistenFn> {
+  return listen<FFmpegJob>("tools://job", (event) => handler(event.payload));
+}
+
+export function onAppUpdateProgress(
+  handler: (downloaded: number, total: number | null) => void,
+): Promise<UnlistenFn> {
+  return listen<{ downloaded: number; total: number | null }>(
+    "app-update://progress",
+    (event) => handler(event.payload.downloaded, event.payload.total),
+  );
+}
+
+export function onHotkeyQueued(handler: () => void): Promise<UnlistenFn> {
+  return listen("downloads://queued", () => handler());
 }

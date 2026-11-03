@@ -4,6 +4,7 @@ mod commands;
 mod downloader;
 mod errors;
 mod history;
+mod hotkeys;
 mod logging;
 mod media;
 mod models;
@@ -11,6 +12,7 @@ mod notify;
 mod pdf;
 mod schedule;
 mod settings;
+mod sites;
 mod tools_manager;
 mod url_safety;
 mod watch;
@@ -35,6 +37,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             app.manage(LogStore::new());
             let settings = settings::load_settings(app.handle());
@@ -47,6 +51,9 @@ pub fn run() {
             app.manage(AppState { manager, tools });
             let _ = settings::app_temp_dir(app.handle());
             setup_tray(app.handle())?;
+            if let Err(error) = hotkeys::apply(app.handle(), &settings) {
+                logging::log(app.handle(), "warn", &error);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -89,14 +96,13 @@ pub fn run() {
             commands::open_app_data_folder,
             commands::get_logs,
             commands::ffmpeg_get_media_info,
-            commands::ffmpeg_trim_video,
-            commands::ffmpeg_compress_video,
-            commands::ffmpeg_convert_format,
-            commands::ffmpeg_create_gif,
-            commands::ffmpeg_extract_audio,
-            commands::ffmpeg_resize_video,
-            commands::ffmpeg_remove_audio,
-            commands::ffmpeg_get_job,
+            commands::tools_start_job,
+            commands::tools_cancel_job,
+            commands::choose_file,
+            commands::save_file,
+            commands::app_check_update,
+            commands::app_install_update,
+            commands::get_download_stats,
             commands::ffmpeg_list_jobs,
             commands::ffmpeg_remove_job,
         ])

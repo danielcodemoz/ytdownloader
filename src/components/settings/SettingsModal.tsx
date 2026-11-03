@@ -9,6 +9,9 @@ import { Modal } from "../common/Modal";
 import { Select, Switch } from "../common/Controls";
 import { shortToolVersion } from "../../lib/formatting";
 import type { MessageKey } from "../../i18n";
+import { DownloadOptions } from "../common/DownloadOptions";
+import { RightsNoticeText } from "../common/RightsNotice";
+import { ShortcutInput } from "./ShortcutInput";
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -63,18 +66,16 @@ export function SettingsModal({
     <Modal
       title={t("settings")}
       onClose={onClose}
-      widthClass="w-[700px]"
+      asPage
       footer={
-        <div className="flex justify-end">
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-sm text-muted" role="status">{status ?? ""}</span>
           <button
             type="button"
-            onClick={() => {
-              onSave();
-              onClose();
-            }}
-            className="h-10 min-w-28 rounded-lg border border-text px-6 text-sm font-medium uppercase tracking-wide"
+            onClick={onSave}
+            className="h-10 min-w-28 rounded-lg bg-accent px-6 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            {t("close")}
+            {t("save")}
           </button>
         </div>
       }
@@ -202,45 +203,7 @@ export function SettingsModal({
             onChange={(checked) => patch({ embedMetadata: checked })}
           />
         </Row>
-        <Row label={t("embedThumbnail")}>
-          <Switch
-            label={t("embedThumbnail")}
-            checked={settings.embedThumbnail}
-            onChange={(checked) => patch({ embedThumbnail: checked })}
-          />
-        </Row>
-        <Row label={t("subtitles")}>
-          <Select
-            label={t("subtitles")}
-            value={settings.subtitles}
-            onChange={(value) =>
-              patch({ subtitles: value as AppSettings["subtitles"] })
-            }
-          >
-            <option value="off">{t("subtitlesOff")}</option>
-            <option value="auto">{t("subtitlesAuto")}</option>
-            <option value="language">{t("subtitlesLanguage")}</option>
-            <option value="all">{t("subtitlesAll")}</option>
-          </Select>
-        </Row>
-        {settings.subtitles === "language" ? (
-          <Row label={t("subtitleLanguage")}>
-            <input
-              value={settings.subtitleLanguage}
-              onChange={(event) =>
-                patch({ subtitleLanguage: event.target.value })
-              }
-              className="h-9 w-24 rounded-md border border-border bg-surface-2 px-2 text-sm"
-            />
-          </Row>
-        ) : null}
-        <Row label={t("embedSubtitles")}>
-          <Switch
-            label={t("embedSubtitles")}
-            checked={settings.embedSubtitles}
-            onChange={(checked) => patch({ embedSubtitles: checked })}
-          />
-        </Row>
+        <DownloadOptions settings={settings} onChange={patch} t={t} />
       </section>
 
       <section className="mt-5">
@@ -277,6 +240,50 @@ export function SettingsModal({
           </Row>
         ) : null}
         <p className="py-3 text-xs text-muted">{t("authWarning")}</p>
+      </section>
+
+      <section className="mt-5">
+        <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">
+          {t("globalShortcuts")}
+        </h3>
+        <Row label={t("shortcutsEnabled")}>
+          <Switch
+            label={t("globalShortcuts")}
+            checked={settings.globalShortcutsEnabled}
+            onChange={(checked) => patch({ globalShortcutsEnabled: checked })}
+          />
+        </Row>
+        <Row label={t("shortcutDownloadVideo")}>
+          <ShortcutInput
+            label={t("shortcutDownloadVideo")}
+            value={settings.shortcutDownloadVideo}
+            recordLabel={t("rebindShortcut")}
+            pressLabel={t("pressKeys")}
+            onChange={(value) => patch({ shortcutDownloadVideo: value })}
+          />
+        </Row>
+        <Row label={t("shortcutDownloadAudio")}>
+          <ShortcutInput
+            label={t("shortcutDownloadAudio")}
+            value={settings.shortcutDownloadAudio}
+            recordLabel={t("rebindShortcut")}
+            pressLabel={t("pressKeys")}
+            onChange={(value) => patch({ shortcutDownloadAudio: value })}
+          />
+        </Row>
+        <p className="py-3 text-xs text-muted">{t("shortcutsHint")}</p>
+      </section>
+
+      <section className="mt-5">
+        <h3 className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">
+          {t("otherSites")}
+        </h3>
+        <div className="py-3">
+          <RightsNoticeText t={t} />
+          <p className="mt-3 text-xs text-muted">
+            {settings.rightsNoticeAccepted ? t("rightsAccepted") : t("rightsNotYet")}
+          </p>
+        </div>
       </section>
 
       <section className="mt-5">
@@ -347,7 +354,6 @@ export function SettingsModal({
       </section>
 
       <p className="mt-5 text-xs leading-5 text-muted">{t("legalNote")}</p>
-      {status ? <p className="mt-3 text-sm text-success">{status}</p> : null}
     </Modal>
   );
 }

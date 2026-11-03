@@ -137,6 +137,8 @@ pub struct AppSettings {
     pub shortcut_download_video: String,
     #[serde(default)]
     pub shortcut_download_audio: String,
+    #[serde(default)]
+    pub rights_notice_accepted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

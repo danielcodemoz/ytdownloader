@@ -4,6 +4,7 @@ import type {
   AppSettings,
   BinaryVersions,
   DiagnosticsInfo,
+  DownloadStats,
   DownloadTask,
   HistoryItem,
   MediaFormat,
@@ -14,7 +15,18 @@ import type {
   WatchedPlaylist,
 } from "./types";
 import { translate, type MessageKey } from "./i18n";
-import { api, onAppNotice, onClipboardUrls, onProgress, onScheduleUpdated, onStatus, onWatchNotice } from "./lib/tauri";
+import {
+  api,
+  onAppNotice,
+  onAppUpdateProgress,
+  onClipboardUrls,
+  onHotkeyQueued,
+  onProgress,
+  onScheduleUpdated,
+  onStatus,
+  onWatchNotice,
+} from "./lib/tauri";
+import { detectSite } from "./lib/sites";
 import {
   buildWatchVideosUrl,
   extractVideoId,
@@ -23,17 +35,16 @@ import {
   playlistWatchUrl,
   thumbnailFromId,
   tryParseUrl,
-  videoIdsFromUrls,
 } from "./lib/validation";
 import { Sidebar } from "./components/layout/Sidebar";
 import { HomeView } from "./components/home/HomeView";
-import { UrlInput } from "./components/download/UrlInput";
 import { EmptyState } from "./components/download/EmptyState";
 import { SelectionModal } from "./components/download/SelectionModal";
 import { QueueList } from "./components/queue/QueueList";
 import { SettingsModal } from "./components/settings/SettingsModal";
 import { DiagnosticsView } from "./components/diagnostics/DiagnosticsView";
-import { AboutView } from "./components/diagnostics/AboutView";
+import { AboutView, type UpdateState } from "./components/diagnostics/AboutView";
+import { RightsNotice } from "./components/common/RightsNotice";
 import { HistoryView } from "./components/history/HistoryView";
 import { WatchView } from "./components/watch/WatchView";
 import { WatchNoticeModal } from "./components/watch/WatchNoticeModal";
@@ -44,12 +55,13 @@ import { shouldAutoUpdateYtdlp } from "./lib/ytdlp-recovery";
 
 function videoFromHistory(item: HistoryItem): VideoItem {
   const parsed = tryParseUrl(item.url);
-  const id = (parsed && extractVideoId(parsed)) || item.id;
+  const youtube = detectSite(item.url) === "youtube";
+  const id = (youtube && parsed && extractVideoId(parsed)) || item.id;
   return {
     id,
     url: item.url,
     title: item.title,
-    thumbnail: item.thumbnail || (id ? thumbnailFromId(id) : null),
+    thumbnail: item.thumbnail || (youtube && id ? thumbnailFromId(id) : null),
     duration: null,
     uploader: null,
     webpageUrl: item.url,
@@ -107,6 +119,16 @@ export default function App() {
   const [appNotice, setAppNotice] = useState<{ title: string; body: string } | null>(
     null,
   );
+  const [stats, setStats] = useState<DownloadStats | null>(null);
+  const [rightsPromptOpen, setRightsPromptOpen] = useState(false);
+  const [update, setUpdate] = useState<UpdateState>({
+    checking: false,
+    installing: false,
+    info: null,
+    message: null,
+    percent: null,
+  });
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const recovery = useRef({
     inFlight: false,
     lastAttempt: 0,
@@ -177,6 +199,16 @@ export default function App() {
         setTasks(queue);
         setWatched(watches);
         setSchedules(planned);
+        void api.getDownloadStats().then(setStats).catch(() => undefined);
+        // Silent check: never blocks or errors on startup.
+        void api
+          .appCheckUpdate()
+          .then((info) => {
+            if (!cancelled && info.available) {
+              setUpdate((current) => ({ ...current, info }));
+            }
+          })
+          .catch(() => undefined);
         let resolved = bins;
         if (!bins.ytdlp.installed) {
           try {
@@ -252,6 +284,9 @@ export default function App() {
               : task,
           ),
         );
+        if (event.status === "completed") {
+          void api.getDownloadStats().then(setStats).catch(() => undefined);
+        }
         if (event.status === "failed") {
           void recoverYtdlpRef.current(
             `${event.error ?? ""} ${event.technicalDetails ?? ""}`,
@@ -298,6 +333,25 @@ export default function App() {
         return;
       }
       unsubs.push(noticeUnsub);
+      const hotkeyUnsub = await onHotkeyQueued(() => {
+        void api.getQueue().then(setTasks);
+      });
+      if (disposed) {
+        hotkeyUnsub();
+        return;
+      }
+      unsubs.push(hotkeyUnsub);
+      const updateUnsub = await onAppUpdateProgress((downloaded, total) => {
+        setUpdate((current) => ({
+          ...current,
+          percent: total ? Math.min(100, Math.round((downloaded / total) * 100)) : null,
+        }));
+      });
+      if (disposed) {
+        updateUnsub();
+        return;
+      }
+      unsubs.push(updateUnsub);
     };
     void setup();
     return () => {
@@ -306,7 +360,7 @@ export default function App() {
     };
   }, []);
 
-  async function analyze() {
+  async function analyze(rightsOk = false) {
     setError(null);
     const parsed = parseInput(input);
     if (!input.trim()) {
@@ -314,7 +368,12 @@ export default function App() {
       return;
     }
     if (parsed.urls.length === 0 && parsed.queries.length === 0) {
-      setError(t("invalidUrl"));
+      setError(parsed.invalid.length ? t("invalidUrl") : t("emptyInput"));
+      return;
+    }
+    const needsRights = parsed.urls.some((url) => detectSite(url) !== "youtube");
+    if (needsRights && !rightsOk && !settings?.rightsNoticeAccepted) {
+      setRightsPromptOpen(true);
       return;
     }
     setAnalyzing(true);
@@ -435,7 +494,7 @@ export default function App() {
       setVideos([]);
       setSchedules(await api.listSchedules());
       setScheduleStatus(t("scheduleSaved"));
-      setScheduleOpen(true);
+      setCurrentView("schedule");
     } catch (err) {
       setScheduleError(
         typeof err === "string"
@@ -469,15 +528,58 @@ export default function App() {
     }
   }
 
-  async function persistSettings(next: AppSettings) {
-    const saved = await api.saveSettings(next);
-    setSettings(saved);
-    setDraftSettings(saved);
-    applyTheme(saved.theme);
-    document.documentElement.lang = saved.language;
-    setFormat(saved.defaultFormat);
-    setQuality(saved.defaultQuality);
-    setSettingsStatus(t("settingsSaved"));
+  async function persistSettings(next: AppSettings, keepFormat = false) {
+    try {
+      const saved = await api.saveSettings(next);
+      setSettings(saved);
+      setDraftSettings(saved);
+      applyTheme(saved.theme);
+      document.documentElement.lang = saved.language;
+      if (!keepFormat) {
+        setFormat(saved.defaultFormat);
+        setQuality(saved.defaultQuality);
+      }
+      setSettingsStatus(t("settingsSaved"));
+    } catch (err) {
+      // Settings are stored even when a shortcut could not be registered.
+      setSettingsStatus(
+        typeof err === "string" ? err : err instanceof Error ? err.message : t("analyzeFailed"),
+      );
+    }
+  }
+
+  async function checkAppUpdate() {
+    setUpdate((current) => ({ ...current, checking: true, message: null }));
+    try {
+      const info = await api.appCheckUpdate();
+      setUpdate((current) => ({
+        ...current,
+        checking: false,
+        info,
+        message: info.available
+          ? t("updateAvailableApp", { version: info.version ?? "" })
+          : t("appUpToDate", { version: info.current }),
+      }));
+    } catch (err) {
+      setUpdate((current) => ({
+        ...current,
+        checking: false,
+        message: `${t("updateCheckFailed")}: ${typeof err === "string" ? err : err instanceof Error ? err.message : ""}`,
+      }));
+    }
+  }
+
+  async function installAppUpdate() {
+    setUpdate((current) => ({ ...current, installing: true, percent: 0, message: null }));
+    try {
+      await api.appInstallUpdate();
+    } catch (err) {
+      setUpdate((current) => ({
+        ...current,
+        installing: false,
+        message: typeof err === "string" ? err : err instanceof Error ? err.message : t("updateCheckFailed"),
+      }));
+    }
   }
 
   async function loadDiagnostics() {
@@ -495,7 +597,9 @@ export default function App() {
 
   const handleNavigate = (view: string) => {
     setCurrentView(view);
-    if (view === "history") {
+    if (view === "home") {
+      void api.getDownloadStats().then(setStats).catch(() => undefined);
+    } else if (view === "history") {
       setHistoryStatus(null);
       void api.getHistory().then(setHistoryItems);
     } else if (view === "schedule") {
@@ -520,7 +624,16 @@ export default function App() {
             onSubmit={() => void analyze()}
             analyzing={analyzing}
             error={error}
-            historyItems={historyItems}
+            stats={stats}
+            audioOnly={format === "mp3"}
+            onAudioOnlyChange={(audio) => {
+              setFormat(audio ? "mp3" : "mp4");
+              if (!audio && quality === "best" && settings.defaultQuality !== "best") {
+                setQuality(settings.defaultQuality);
+              }
+            }}
+            settings={settings}
+            onOptionsChange={(partial) => void persistSettings({ ...settings, ...partial }, true)}
             t={t}
           />
         );
@@ -815,6 +928,9 @@ export default function App() {
         return (
           <AboutView
             versions={versions}
+            update={update}
+            onCheckUpdate={() => void checkAppUpdate()}
+            onInstallUpdate={() => void installAppUpdate()}
             onClose={() => setCurrentView("home")}
             t={t}
           />
@@ -839,12 +955,39 @@ export default function App() {
         queueCount={tasks.length}
         watchCount={watched.length}
         scheduleCount={schedules.filter((item) => item.status === "pending").length}
+        appVersion={versions?.appVersion ?? "1.1.0"}
         t={t}
       />
 
       <div className="flex flex-1 flex-col overflow-hidden">
+        {update.info?.available && !updateBannerDismissed && currentView !== "about" ? (
+          <div className="flex items-center justify-between gap-3 border-b border-border bg-surface px-6 py-2 text-sm">
+            <span>{t("updateAvailableApp", { version: update.info.version ?? "" })}</span>
+            <span className="flex gap-3">
+              <button type="button" className="text-accent underline" onClick={() => handleNavigate("about")}>
+                {t("seeUpdate")}
+              </button>
+              <button type="button" className="text-muted" onClick={() => setUpdateBannerDismissed(true)}>
+                {t("later")}
+              </button>
+            </span>
+          </div>
+        ) : null}
         {renderView()}
       </div>
+
+      {rightsPromptOpen ? (
+        <RightsNotice
+          t={t}
+          onClose={() => setRightsPromptOpen(false)}
+          onAccept={() => {
+            setRightsPromptOpen(false);
+            void persistSettings({ ...settings, rightsNoticeAccepted: true }, true).then(() =>
+              analyze(true),
+            );
+          }}
+        />
+      ) : null}
 
       {selectionOpen ? (
         <SelectionModal

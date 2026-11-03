@@ -29,6 +29,10 @@ pub fn canonical_youtube_url(input: &str) -> String {
     let Ok(parsed) = Url::parse(trimmed) else {
         return trimmed.to_string();
     };
+    if !is_allowed_youtube_url(trimmed) {
+        // Other supported sites keep the exact link the user pasted.
+        return trimmed.to_string();
+    }
     if parsed.path().to_ascii_lowercase().contains("/watch_videos") {
         let ids = watch_videos_ids(trimmed);
         if !ids.is_empty() {
@@ -203,6 +207,7 @@ pub fn sanitize_filename_component(input: &str) -> String {
     out.trim_matches([' ', '.'].as_slice()).to_string()
 }
 
+#[allow(dead_code)]
 pub fn extract_youtube_urls(text: &str) -> Vec<String> {
     let mut urls = Vec::new();
     let mut seen = std::collections::HashSet::new();

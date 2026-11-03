@@ -1,547 +1,393 @@
-import { useState } from "react";
-import { Folder, CheckCircle, XCircle, Loader2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { CheckCircle, FileVideo, Folder, Loader2, XCircle } from "lucide-react";
 import { Modal } from "../common/Modal";
+import { Select, Switch } from "../common/Controls";
 import type { MessageKey } from "../../i18n";
-import { api } from "../../lib/tauri";
-import type { FFmpegJob } from "../../types";
+import { api, onToolJob } from "../../lib/tauri";
+import { formatBytes, formatDuration } from "../../lib/formatting";
+import type { FFmpegJob, MediaInfo, ToolOptions } from "../../types";
+import { folderOf, inputExtensions, outputFormats, parseTime, type ToolKey } from "./toolConfig";
 
 interface ToolModalProps {
-  toolId: string;
+  toolId: ToolKey;
+  title: string;
   onClose: () => void;
   onOpenFile: (path: string) => void;
   onOpenFolder: (path: string) => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
-export function ToolModal({
-  toolId,
-  onClose,
-  onOpenFile,
-  onOpenFolder,
-  t,
-}: ToolModalProps) {
+function errorText(err: unknown): string {
+  return typeof err === "string" ? err : err instanceof Error ? err.message : String(err);
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex items-center justify-between gap-4 py-2 text-sm">
+      <span>{label}</span>
+      <span className="shrink-0">{children}</span>
+    </label>
+  );
+}
+
+const inputClass = "h-9 w-28 rounded-md border border-border bg-surface-2 px-2 text-sm";
+
+export function ToolModal({ toolId, title, onClose, onOpenFile, onOpenFolder, t }: ToolModalProps) {
   const [inputPath, setInputPath] = useState("");
   const [outputPath, setOutputPath] = useState("");
-  const [processing, setProcessing] = useState(false);
+  const [info, setInfo] = useState<MediaInfo | null>(null);
   const [job, setJob] = useState<FFmpegJob | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // Tool-specific parameters
-  const [startTime, setStartTime] = useState("0");
-  const [endTime, setEndTime] = useState("10");
+  const [format, setFormat] = useState("");
+  const [start, setStart] = useState("0");
+  const [end, setEnd] = useState("");
   const [fastCopy, setFastCopy] = useState(true);
-  const [targetSize, setTargetSize] = useState("");
-  const [qualityPreset, setQualityPreset] = useState("medium");
-  const [outputFormat, setOutputFormat] = useState("mp4");
-  const [audioFormat, setAudioFormat] = useState("mp3");
-  const [fps, setFps] = useState("10");
-  const [width, setWidth] = useState("480");
+  const [sizeMode, setSizeMode] = useState<"quality" | "size">("quality");
+  const [quality, setQuality] = useState("medium");
+  const [targetSize, setTargetSize] = useState("25");
+  const [fps, setFps] = useState("12");
+  const [gifWidth, setGifWidth] = useState("480");
   const [gifDuration, setGifDuration] = useState("5");
-  const [gifStartTime, setGifStartTime] = useState("0");
-  const [newWidth, setNewWidth] = useState("1280");
-  const [newHeight, setNewHeight] = useState("720");
+  const [width, setWidth] = useState("1280");
+  const [height, setHeight] = useState("-2");
 
-  const chooseInputFile = async () => {
+  const formats = outputFormats(toolId, inputPath);
+  const running = job?.status === "running" || job?.status === "queued";
+
+  useEffect(() => {
+    if (!formats.includes(format)) setFormat(formats[0] ?? "");
+  }, [formats.join(","), format]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void onToolJob((next) => {
+      setJob((current) => (current && current.id === next.id ? next : current));
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, []);
+
+  const chooseInput = async () => {
+    setError(null);
     try {
       const path = await api.chooseFile({
         title: t("selectFile"),
-        filters: [
-          { name: "Video files", extensions: ["mp4", "mkv", "webm", "avi", "mov"] },
-          { name: "Audio files", extensions: ["mp3", "m4a", "wav", "opus", "aac"] },
-        ],
+        filters: [{ name: t("mediaFiles"), extensions: inputExtensions(toolId) }],
       });
-      if (path) {
-        setInputPath(path);
-        if (!outputPath) {
-          const ext = getOutputExtension();
-          const basePath = path.substring(0, path.lastIndexOf("."));
-          setOutputPath(`${basePath}-${toolId}.${ext}`);
-        }
+      if (!path) return;
+      setInputPath(path);
+      setOutputPath("");
+      setJob(null);
+      setInfo(null);
+      try {
+        const probed = await api.ffmpegGetMediaInfo(path);
+        setInfo(probed);
+        if (probed.duration && toolId === "trim") setEnd(String(Math.floor(probed.duration)));
+      } catch (err) {
+        if (toolId === "info") setError(errorText(err));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
     }
   };
 
-  const chooseOutputFile = async () => {
+  const chooseOutput = async () => {
     try {
-      const ext = getOutputExtension();
       const path = await api.saveFile({
-        title: "Save output as",
-        defaultPath: outputPath || `output.${ext}`,
-        filters: [{ name: "Output", extensions: [ext] }],
+        title: t("saveOutputAs"),
+        defaultPath: outputPath || (inputPath ? inputPath.replace(/\.[^./\\]+$/, `.${format}`) : `output.${format}`),
+        filters: [{ name: format.toUpperCase(), extensions: [format] }],
       });
-      if (path) {
-        setOutputPath(path);
-      }
+      if (path) setOutputPath(path);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorText(err));
     }
   };
 
-  const getOutputExtension = (): string => {
-    switch (toolId) {
-      case "trim":
-      case "compress":
-      case "resize":
-      case "remove-audio":
-        return "mp4";
-      case "convert":
-        return outputFormat;
-      case "gif":
-        return "gif";
-      case "extract-audio":
-      case "convert-audio":
-        return audioFormat;
-      default:
-        return "mp4";
+  const buildOptions = (): ToolOptions | string => {
+    const options: ToolOptions = {};
+    if (toolId === "trim") {
+      const s = parseTime(start);
+      const e = parseTime(end);
+      if (s === null) return t("badTime");
+      if (end.trim() && e === null) return t("badTime");
+      options.start = s;
+      options.end = e;
+      options.fastCopy = fastCopy;
+    } else if (toolId === "compress") {
+      if (sizeMode === "size") {
+        const mb = Number(targetSize);
+        if (!(mb > 0)) return t("badNumber");
+        options.targetSizeMb = mb;
+      } else {
+        options.quality = quality;
+      }
+    } else if (toolId === "gif") {
+      const s = parseTime(start);
+      const d = Number(gifDuration);
+      if (s === null || !(d > 0)) return t("badTime");
+      options.start = s;
+      options.duration = d;
+      options.fps = Math.round(Number(fps)) || 12;
+      options.width = Math.round(Number(gifWidth)) || 480;
+    } else if (toolId === "resize") {
+      options.width = Math.round(Number(width));
+      options.height = Math.round(Number(height));
+      if (Number.isNaN(options.width) || Number.isNaN(options.height)) return t("badNumber");
     }
+    return options;
   };
 
-  const startProcessing = async () => {
-    if (!inputPath || !outputPath) {
-      setError("Please select input and output files");
+  const start_ = async () => {
+    if (toolId === "info") return;
+    setError(null);
+    const options = buildOptions();
+    if (typeof options === "string") {
+      setError(options);
       return;
     }
-
-    setProcessing(true);
-    setError(null);
-
     try {
-      let jobId: string;
-
-      switch (toolId) {
-        case "trim":
-          jobId = await api.ffmpegTrimVideo({
-            inputPath,
-            outputPath,
-            startTime: parseFloat(startTime),
-            endTime: parseFloat(endTime),
-            fastCopy,
-          });
-          break;
-        case "compress":
-          jobId = await api.ffmpegCompressVideo({
-            inputPath,
-            outputPath,
-            targetSizeMb: targetSize ? parseFloat(targetSize) : null,
-            qualityPreset: targetSize ? null : qualityPreset,
-          });
-          break;
-        case "convert":
-          jobId = await api.ffmpegConvertFormat({
-            inputPath,
-            outputPath,
-            format: outputFormat,
-          });
-          break;
-        case "gif":
-          jobId = await api.ffmpegCreateGif({
-            inputPath,
-            outputPath,
-            fps: parseInt(fps),
-            width: parseInt(width),
-            startTime: parseFloat(gifStartTime),
-            duration: parseFloat(gifDuration),
-          });
-          break;
-        case "extract-audio":
-          jobId = await api.ffmpegExtractAudio({
-            inputPath,
-            outputPath,
-            format: audioFormat,
-          });
-          break;
-        case "resize":
-          jobId = await api.ffmpegResizeVideo({
-            inputPath,
-            outputPath,
-            width: parseInt(newWidth),
-            height: parseInt(newHeight),
-          });
-          break;
-        case "remove-audio":
-          jobId = await api.ffmpegRemoveAudio(inputPath, outputPath);
-          break;
-        case "info":
-          const info = await api.ffmpegGetMediaInfo(inputPath);
-          alert(JSON.stringify(info, null, 2));
-          setProcessing(false);
-          return;
-        default:
-          throw new Error("Unknown tool");
-      }
-
-      // Poll for job status
-      const pollJob = async () => {
-        const currentJob = await api.ffmpegGetJob(jobId);
-        if (currentJob) {
-          setJob(currentJob);
-          if (
-            currentJob.status === "completed" ||
-            currentJob.status === "failed" ||
-            currentJob.status === "cancelled"
-          ) {
-            setProcessing(false);
-            if (currentJob.status === "failed") {
-              setError(currentJob.error || "Processing failed");
-            }
-          } else {
-            setTimeout(pollJob, 500);
-          }
-        }
-      };
-
-      pollJob();
+      const started = await api.toolsStartJob({
+        tool: toolId,
+        inputPath,
+        outputPath,
+        format,
+        options,
+      });
+      setJob(started);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setProcessing(false);
+      setError(errorText(err));
     }
   };
 
-  const renderToolForm = () => {
-    switch (toolId) {
-      case "trim":
-        return (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-text">
-                  {t("startTime")}
-                </label>
-                <input
-                  type="number"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-text">
-                  {t("endTime")}
-                </label>
-                <input
-                  type="number"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                />
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={fastCopy}
-                onChange={(e) => setFastCopy(e.target.checked)}
-                className="rounded border-border"
-              />
-              {t("fastCopy")}
-            </label>
-          </>
-        );
-      case "compress":
-        return (
-          <>
-            <div>
-              <label className="block text-sm font-medium text-text">
-                {t("targetSize")}
-              </label>
-              <input
-                type="number"
-                value={targetSize}
-                onChange={(e) => setTargetSize(e.target.value)}
-                placeholder="Leave empty for quality-based"
-                className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-              />
-            </div>
-            {!targetSize ? (
-              <div>
-                <label className="block text-sm font-medium text-text">
-                  {t("qualityPreset")}
-                </label>
-                <select
-                  value={qualityPreset}
-                  onChange={(e) => setQualityPreset(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                >
-                  <option value="ultrafast">Ultrafast</option>
-                  <option value="fast">Fast</option>
-                  <option value="medium">Medium</option>
-                  <option value="slow">Slow</option>
-                </select>
-              </div>
-            ) : null}
-          </>
-        );
-      case "convert":
-        return (
-          <div>
-            <label className="block text-sm font-medium text-text">
-              {t("outputFormat")}
-            </label>
-            <select
-              value={outputFormat}
-              onChange={(e) => setOutputFormat(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-            >
-              <option value="mp4">MP4</option>
-              <option value="mkv">MKV</option>
-              <option value="webm">WebM</option>
-            </select>
-          </div>
-        );
-      case "gif":
-        return (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-text">
-                  {t("fps")}
-                </label>
-                <input
-                  type="number"
-                  value={fps}
-                  onChange={(e) => setFps(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-text">
-                  {t("width")}
-                </label>
-                <input
-                  type="number"
-                  value={width}
-                  onChange={(e) => setWidth(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-text">
-                  {t("startTime")}
-                </label>
-                <input
-                  type="number"
-                  value={gifStartTime}
-                  onChange={(e) => setGifStartTime(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-text">
-                  {t("gifDuration")}
-                </label>
-                <input
-                  type="number"
-                  value={gifDuration}
-                  onChange={(e) => setGifDuration(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-                />
-              </div>
-            </div>
-          </>
-        );
-      case "extract-audio":
-      case "convert-audio":
-        return (
-          <div>
-            <label className="block text-sm font-medium text-text">
-              {t("audioFormat")}
-            </label>
-            <select
-              value={audioFormat}
-              onChange={(e) => setAudioFormat(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-            >
-              <option value="mp3">MP3</option>
-              <option value="m4a">M4A</option>
-              <option value="wav">WAV</option>
-              <option value="opus">Opus</option>
-            </select>
-          </div>
-        );
-      case "resize":
-        return (
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-text">
-                {t("newWidth")}
-              </label>
-              <input
-                type="number"
-                value={newWidth}
-                onChange={(e) => setNewWidth(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text">
-                {t("newHeight")}
-              </label>
-              <input
-                type="number"
-                value={newHeight}
-                onChange={(e) => setNewHeight(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-              />
-            </div>
-          </div>
-        );
-      case "info":
-        return (
-          <p className="text-sm text-muted">
-            Select a file to view detailed information
-          </p>
-        );
-      default:
-        return null;
-    }
-  };
+  const outputFolder = job?.outputPath ? folderOf(job.outputPath) : null;
 
   return (
     <Modal
-      title={getToolTitle()}
+      title={title}
       onClose={onClose}
-      widthClass="w-[540px]"
+      widthClass="w-[560px]"
       footer={
-        <div className="flex justify-between">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-border px-4 py-2 text-sm text-text hover:bg-bg"
-          >
-            {t("close")}
-          </button>
-          <button
-            type="button"
-            onClick={startProcessing}
-            disabled={!inputPath || (!outputPath && toolId !== "info") || processing}
-            className="rounded-lg bg-accent px-4 py-2 text-sm text-white hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {processing ? (
-              <span className="flex items-center gap-2">
-                <Loader2 size={16} className="animate-spin" />
-                {t("processing")}
-              </span>
-            ) : toolId === "info" ? (
-              "View Info"
+        toolId === "info" ? (
+          <div className="flex justify-end">
+            <button type="button" onClick={onClose} className="rounded-md border border-border px-4 py-2 text-sm">
+              {t("close")}
+            </button>
+          </div>
+        ) : (
+          <div className="flex justify-end gap-2">
+            {running && job ? (
+              <button
+                type="button"
+                onClick={() => void api.toolsCancelJob(job.id)}
+                className="rounded-md border border-border px-4 py-2 text-sm"
+              >
+                {t("cancel")}
+              </button>
             ) : (
-              "Process"
+              <button type="button" onClick={onClose} className="rounded-md border border-border px-4 py-2 text-sm">
+                {t("close")}
+              </button>
             )}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => void start_()}
+              disabled={!inputPath || running}
+              className="rounded-md bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
+            >
+              {running ? t("processing") : t("startTool")}
+            </button>
+          </div>
+        )
       }
     >
       <div className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-text">Input file</label>
-          <div className="mt-1 flex gap-2">
-            <input
-              type="text"
-              value={inputPath}
-              readOnly
-              placeholder={t("selectFile")}
-              className="flex-1 rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={chooseInputFile}
-              className="rounded-lg border border-border px-3 py-2 text-muted hover:bg-bg hover:text-text"
-            >
-              <Folder size={18} />
-            </button>
-          </div>
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{t("inputFile")}</div>
+          <button
+            type="button"
+            onClick={() => void chooseInput()}
+            disabled={running}
+            className="flex w-full items-center gap-3 rounded-lg border border-dashed border-border bg-surface-2 px-3 py-3 text-left text-sm hover:border-muted disabled:opacity-50"
+          >
+            <FileVideo size={18} className="shrink-0 text-muted" />
+            <span className="truncate">{inputPath || t("selectFile")}</span>
+          </button>
+          {info ? (
+            <p className="mt-1 text-xs text-muted">
+              {[
+                info.duration ? formatDuration(info.duration) : null,
+                info.width && info.height ? `${info.width}×${info.height}` : null,
+                info.codec,
+                info.audioCodec,
+                info.size ? formatBytes(info.size) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          ) : null}
         </div>
 
+        {toolId === "info" && info ? (
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border border-border px-4 py-3 text-sm">
+            {(
+              [
+                [t("mediaDuration"), info.duration ? formatDuration(info.duration) : "—"],
+                [t("mediaResolution"), info.width && info.height ? `${info.width}×${info.height}` : "—"],
+                [t("mediaVideoCodec"), info.codec ?? "—"],
+                ["FPS", info.fps ?? "—"],
+                [t("mediaAudioCodec"), info.audioCodec ?? "—"],
+                [t("mediaSampleRate"), info.sampleRate ? `${info.sampleRate} Hz` : "—"],
+                [t("mediaChannels"), info.channels ? String(info.channels) : "—"],
+                [t("mediaBitrate"), info.bitrate ? `${Math.round(Number(info.bitrate) / 1000)} kb/s` : "—"],
+                [t("mediaContainer"), info.format ?? "—"],
+                [t("mediaSize"), info.size ? formatBytes(info.size) : "—"],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt className="text-muted">{label}</dt>
+                <dd className="truncate text-right">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+
         {toolId !== "info" ? (
-          <div>
-            <label className="block text-sm font-medium text-text">
-              Output file
-            </label>
-            <div className="mt-1 flex gap-2">
-              <input
-                type="text"
-                value={outputPath}
-                onChange={(e) => setOutputPath(e.target.value)}
-                placeholder="output.mp4"
-                className="flex-1 rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-              />
+          <div className="rounded-lg border border-border px-4 py-1">
+            {toolId === "trim" ? (
+              <>
+                <Field label={t("startTime")}>
+                  <input className={inputClass} value={start} onChange={(e) => setStart(e.target.value)} placeholder="0:00" />
+                </Field>
+                <Field label={t("endTime")}>
+                  <input className={inputClass} value={end} onChange={(e) => setEnd(e.target.value)} placeholder="1:30" />
+                </Field>
+                <Field label={t("fastCopy")}>
+                  <Switch label={t("fastCopy")} checked={fastCopy} onChange={setFastCopy} />
+                </Field>
+              </>
+            ) : null}
+            {toolId === "compress" ? (
+              <>
+                <Field label={t("compressBy")}>
+                  <Select label={t("compressBy")} value={sizeMode} onChange={(v) => setSizeMode(v as "quality" | "size")}>
+                    <option value="quality">{t("qualityPreset")}</option>
+                    <option value="size">{t("targetSize")}</option>
+                  </Select>
+                </Field>
+                {sizeMode === "quality" ? (
+                  <Field label={t("qualityPreset")}>
+                    <Select label={t("qualityPreset")} value={quality} onChange={setQuality}>
+                      <option value="high">{t("presetHigh")}</option>
+                      <option value="medium">{t("presetMedium")}</option>
+                      <option value="low">{t("presetLow")}</option>
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label={t("targetSize")}>
+                    <input className={inputClass} inputMode="decimal" value={targetSize} onChange={(e) => setTargetSize(e.target.value)} />
+                  </Field>
+                )}
+              </>
+            ) : null}
+            {toolId === "gif" ? (
+              <>
+                <Field label={t("startTime")}>
+                  <input className={inputClass} value={start} onChange={(e) => setStart(e.target.value)} />
+                </Field>
+                <Field label={t("gifDuration")}>
+                  <input className={inputClass} inputMode="decimal" value={gifDuration} onChange={(e) => setGifDuration(e.target.value)} />
+                </Field>
+                <Field label={t("fps")}>
+                  <input className={inputClass} inputMode="numeric" value={fps} onChange={(e) => setFps(e.target.value)} />
+                </Field>
+                <Field label={t("width")}>
+                  <input className={inputClass} inputMode="numeric" value={gifWidth} onChange={(e) => setGifWidth(e.target.value)} />
+                </Field>
+              </>
+            ) : null}
+            {toolId === "resize" ? (
+              <>
+                <Field label={t("newWidth")}>
+                  <input className={inputClass} inputMode="numeric" value={width} onChange={(e) => setWidth(e.target.value)} />
+                </Field>
+                <Field label={t("newHeight")}>
+                  <input className={inputClass} inputMode="numeric" value={height} onChange={(e) => setHeight(e.target.value)} />
+                </Field>
+                <p className="pb-2 text-xs text-muted">{t("resizeHint")}</p>
+              </>
+            ) : null}
+            {formats.length > 1 ? (
+              <Field label={t("outputFormat")}>
+                <Select label={t("outputFormat")} value={format} onChange={(v) => { setFormat(v); setOutputPath(""); }}>
+                  {formats.map((item) => (
+                    <option key={item} value={item}>
+                      {item.toUpperCase()}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            <div className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span className="shrink-0">{t("outputFile")}</span>
               <button
                 type="button"
-                onClick={chooseOutputFile}
-                className="rounded-lg border border-border px-3 py-2 text-muted hover:bg-bg hover:text-text"
+                onClick={() => void chooseOutput()}
+                disabled={!inputPath || running}
+                className="flex min-w-0 items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50"
               >
-                <Folder size={18} />
+                <Folder size={14} className="shrink-0" />
+                <span className="truncate">{outputPath || t("besideInput")}</span>
               </button>
             </div>
           </div>
         ) : null}
 
-        {renderToolForm()}
-
         {job ? (
-          <div className="rounded-lg border border-border bg-surface p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-text">{job.operation}</span>
-              {job.status === "completed" ? (
-                <CheckCircle size={18} className="text-green-500" />
-              ) : job.status === "failed" ? (
-                <XCircle size={18} className="text-red-500" />
-              ) : (
-                <Loader2 size={18} className="animate-spin text-accent" />
-              )}
+          <div className="rounded-lg border border-border px-4 py-3" role="status">
+            <div className="flex items-center gap-2 text-sm">
+              {running ? <Loader2 size={16} className="animate-spin" /> : null}
+              {job.status === "completed" ? <CheckCircle size={16} className="text-success" /> : null}
+              {job.status === "failed" || job.status === "cancelled" ? <XCircle size={16} className="text-danger" /> : null}
+              <span>
+                {running
+                  ? `${t("processing")} ${Math.round(job.progress)}%`
+                  : job.status === "completed"
+                    ? t("jobCompleted")
+                    : job.status === "cancelled"
+                      ? t("jobCancelled")
+                      : t("jobFailed")}
+              </span>
             </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-bg">
-              <div
-                className="h-full bg-accent transition-all duration-300"
-                style={{ width: `${job.progress}%` }}
-              />
-            </div>
-            <p className="mt-1 text-xs text-muted">{job.progress.toFixed(1)}%</p>
+            {running ? (
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+                <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.max(2, job.progress)}%` }} />
+              </div>
+            ) : null}
+            {job.error ? <p className="mt-2 text-xs text-muted">{job.error}</p> : null}
             {job.status === "completed" && job.outputPath ? (
-              <div className="mt-2 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => job.outputPath && onOpenFile(job.outputPath)}
-                  className="text-xs text-accent hover:underline"
-                >
-                  {t("openFile")}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => onOpenFile(job.outputPath!)} className="rounded-md border border-border px-3 py-1.5 text-xs">
+                  {t("openOutput")}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => job.outputPath && onOpenFolder(job.outputPath)}
-                  className="text-xs text-accent hover:underline"
-                >
-                  {t("openFolder")}
-                </button>
+                {outputFolder ? (
+                  <button type="button" onClick={() => onOpenFolder(job.outputPath!)} className="rounded-md border border-border px-3 py-1.5 text-xs">
+                    {t("openFolder")}
+                  </button>
+                ) : null}
+                <span className="w-full truncate text-xs text-muted">{job.outputPath}</span>
               </div>
             ) : null}
           </div>
         ) : null}
 
         {error ? (
-          <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-400">
+          <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm">
             {error}
-          </div>
+          </p>
         ) : null}
       </div>
     </Modal>
   );
-
-  function getToolTitle(): string {
-    const titles: Record<string, string> = {
-      trim: t("trimVideo"),
-      compress: t("compressVideo"),
-      convert: t("convertFormat"),
-      gif: t("videoToGif"),
-      "extract-audio": t("extractAudio"),
-      "convert-audio": t("convertAudio"),
-      resize: t("changeResolution"),
-      "remove-audio": t("removeAudio"),
-      info: t("mediaInfo"),
-    };
-    return titles[toolId] || "Tool";
-  }
 }

@@ -1,109 +1,89 @@
 # ytDownloader
 
-Professional Windows desktop app for downloading YouTube videos and playlists, with built-in video/audio processing tools.
+Lightweight Windows desktop downloader built with Tauri v2, React and Rust, with bundled yt-dlp and FFmpeg. Developed by [danielpro.dev](https://danielpro.dev).
 
-The UI orchestrates **yt-dlp** and **FFmpeg**. It does not scrape YouTube itself.
+Website and installers: https://youtubedownloader.danielpro.dev
 
 ## Features (v1.1.0)
 
-### YouTube Downloads
-- Multi-link analysis and playlist support
-- Quality selection with ffprobe verification
-- Audio language track selection
-- Parallel download queue with pause/resume/cancel/retry
-- Playlist folders and skip existing files
-- Browser authentication for private content
+### Downloads
+- **One paste box:** paste a link (Ctrl+V), press Enter, pick videos, download. Shift+Enter adds more links.
+- **Sites:** YouTube (videos, Shorts, playlists, search), plus **public** posts on Vimeo, TikTok, X/Twitter, Instagram (posts/reels) and Facebook. The site is detected automatically and shown as a small badge.
+- **Video** (MP4, up to 4K) or **audio only** (MP3 or M4A/AAC).
+- Queue with pause, resume, retry, reorder, two parallel downloads and history.
+- Playlist watch and scheduled downloads.
 
-### Quick Download Options
-- Audio-only downloads (MP3/M4A)
-- Subtitle support (manual, auto-generated, embed or separate)
-- Thumbnail and chapter/metadata embedding
-- SponsorBlock integration (remove or mark segments)
+### Options (collapsed on Home, also in Settings, all saved)
+- Subtitles: off, auto, one language (optionally with auto-generated), or all, either embedded or saved as separate files.
+- Embedded thumbnail, chapters and metadata.
+- SponsorBlock (YouTube only): remove or mark sponsor, intro, outro, self-promotion and interaction segments.
 
-### Advanced Features
-- **Auto-Updates**: In-app update checking and installation
-- **Global Hotkeys**: Download from clipboard (Ctrl+Shift+D for video, Ctrl+Shift+M for audio) - optional
-- **Schedule Downloads**: Queue videos to download at a specific time
-- **Watch Playlists**: Auto-detect and download new videos from followed playlists
-- **Clipboard Detection**: Automatically detects YouTube URLs copied to clipboard
+### Blocked on purpose
+- Paid-course platforms (Hotmart, Udemy, Kiwify, Coursera, Skillshare, Domestika, Teachable, Thinkific, Kajabi) and DRM streaming services (Netflix, Disney+, Prime Video, Max, Hulu, Spotify).
+- Private posts and posts that need a login show a clear error. Browser cookies (Settings → Authentication) are optional and **off by default**. Use them only for your own account.
+- The first time you use a site other than YouTube, a rights notice appears. The same text is in Settings and About.
 
-### FFmpeg Video Tools
-Process local video and audio files with built-in tools:
-- Trim/Cut video (fast copy or re-encode)
-- Compress video (size target or quality preset)
-- Convert formats (MP4, MKV, WebM)
-- Create animated GIFs
-- Extract/convert audio (MP3, M4A, WAV, Opus)
-- Resize videos
-- Remove audio tracks
-- View detailed media information
+### Global shortcuts (off by default)
+- **Ctrl+Shift+D** downloads the copied link as video, and **Ctrl+Shift+M** downloads it as audio only. Both shortcuts can be changed in Settings.
+- A notification confirms each queued download.
 
-### Other Features
-- Download history with PDF export
-- Dark/Light theme (system-aware)
-- English and Portuguese localization
-- Diagnostics and technical logs
-- System tray with notifications
+### FFmpeg tools (local files)
+- The tools are trim/cut, compress (quality or target size), convert video, video to GIF, extract audio, convert audio, change resolution, remove audio, and media info.
+- Live progress, cancel (a partial output file is deleted), choice of output file (default: next to the original), and open file/folder.
+- Arguments are built safely: no shell, absolute paths only, an allowlist of output extensions, and the input is never overwritten.
 
-## Requirements for development
+### App updates
+- The app silently checks `https://youtubedownloader.danielpro.dev/updates/latest.json` on startup and shows a small banner when a new version is out. About → **Check for updates** checks by hand and installs.
+- Any failure (offline, the key is not set yet, a bad manifest) only shows a message and never blocks the app.
 
-- Node.js 20+
-- Rust (stable)
-- WebView2 (Windows 10/11)
-- yt-dlp and FFmpeg binaries (see below)
+## Development
 
-End users of a packaged build do not need Node, Rust, or Python.
-
-## Setup
+Requirements: Node.js 20+, Rust stable, WebView2 (Windows 10/11), and the yt-dlp and FFmpeg binaries.
 
 ```bash
 npm install
 ```
 
-Place binaries or point to existing tools:
-
-1. Copy `.env.example` to `.env` and set `YT_DLP_PATH`, `FFMPEG_PATH`, `FFPROBE_PATH`, **or**
-2. Run `scripts/fetch-binaries.ps1` to download yt-dlp and FFmpeg into `src-tauri/resources/binaries/`.
-
-This machine already has FFmpeg via WinGet; `.env` can point at that install.
-
-## Run
+Binaries: copy `.env.example` to `.env` and set `YT_DLP_PATH`, `FFMPEG_PATH` and `FFPROBE_PATH`, **or** run `scripts/fetch-binaries.ps1` to download them into `src-tauri/resources/binaries/`.
 
 ```bash
-npm run tauri dev
+npm run tauri dev       # run
+npm test                # frontend tests (vitest)
+npm run build           # TypeScript check + Vite build
+cd src-tauri && cargo test && cargo check
 ```
 
-## Test
+## Release (Windows) with auto-update
 
-```bash
-npm test
-cd src-tauri && cargo test
-```
+The updater only installs files signed with your key. **Never commit the private key.** `*.key` is in `.gitignore`.
 
-## Build (Windows)
+1. **Generate the keypair (once).**
+   ```powershell
+   npm run tauri signer generate -- -w $env:USERPROFILE\.tauri\ytdownloader.key
+   ```
+   Pick a password and keep it in your password manager. This creates `ytdownloader.key` (private) and `ytdownloader.key.pub` (public).
+2. **Put the public key in the app.** In `src-tauri/tauri.conf.json`, replace `UPDATE_PUBKEY_PLACEHOLDER_REPLACE_BEFORE_PRODUCTION` in `plugins.updater.pubkey` with the full content of `ytdownloader.key.pub`, then commit it. The public key is safe to share.
+3. **Build signed** (in a PowerShell session):
+   ```powershell
+   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $env:USERPROFILE\.tauri\ytdownloader.key -Raw
+   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Key password"
+   npm run tauri build
+   ```
+   Because `bundle.createUpdaterArtifacts` is on, `tauri build` stops if the private key is not set. For a quick unsigned test build, run:
+   ```powershell
+   npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'
+   ```
+   The signed output goes to `src-tauri/target/release/bundle/nsis/` as `ytDownloader_1.1.0_x64-setup.exe` and `ytDownloader_1.1.0_x64-setup.exe.sig`.
+4. **Publish.**
+   - Upload the installer to `/download/` on the site.
+   - Fill `updates/latest.json` (the template is in the site repo): set `version`, `notes` and `pub_date`, set `platforms.windows-x86_64.url` to the installer URL, and set `platforms.windows-x86_64.signature` to the **text inside** the `.sig` file.
+   - Upload it to `/updates/latest.json`.
+5. **Point the site's download button** at the new version. That is one change in the site's `version.json`.
 
-```bash
-npm run tauri build
-```
-
-Production packaging expects yt-dlp and FFmpeg under `src-tauri/resources/binaries/`. Review FFmpeg licensing before distributing a build.
-
-### First-Time Build Setup
-
-For auto-update support, generate a signing keypair once:
-
-```powershell
-npm run tauri signer generate -- -w $env:USERPROFILE\.tauri\ytdownloader.key
-```
-
-Set the private key as an environment variable before building:
-
-```powershell
-$env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $env:USERPROFILE\.tauri\ytdownloader.key -Raw
-```
-
-See `RELEASE_NOTES_v1.1.0.md` for complete build and release instructions.
+If the key is lost, installed copies can no longer auto-update. Users would have to install a new build by hand, so back the key up.
 
 ## Legal
 
-Only download content you are authorized to save and use. Respect copyright and the terms of the source service. ytDownloader is a frontend for yt-dlp, not a circumvention tool.
+Only download content you made or are authorized to save and use. Respect copyright and each site's terms. ytDownloader is a front end for yt-dlp, not a circumvention tool: it does not bypass DRM, paywalls or private-account restrictions.
+
+Third-party notices: see `THIRD_PARTY_NOTICES.md`.

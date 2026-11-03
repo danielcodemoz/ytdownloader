@@ -6,7 +6,7 @@ use chrono::Local;
 use tauri::{AppHandle, Emitter};
 
 use crate::binaries::{resolve_ffmpeg, resolve_ffprobe, resolve_ytdlp, to_forward_slashes};
-use crate::downloader::format::build_format_selector;
+use crate::downloader::format::build_format_selector_with_audio;
 use crate::downloader::output::{
     build_output_path, find_downloaded_file, is_final_media_path, is_intermediate_media_path,
     parse_requested_height, quality_below_requested, quality_fallback_warning,
@@ -111,6 +111,10 @@ impl DownloadService {
         quality: &str,
         cancel: Arc<AtomicBool>,
     ) -> Result<DownloadTask, AppError> {
+        // Second gate after analysis: never hand yt-dlp a blocked or unknown site.
+        if !crate::sites::is_supported_url(&task.url) {
+            return Err(AppError::InvalidUrl(task.url.clone()));
+        }
         let mut updated = task.clone();
         updated.status = DownloadStatus::Downloading;
         updated.progress = 0.0;
@@ -119,10 +123,11 @@ impl DownloadService {
 
         let runner = YtDlpRunner::new(resolve_ytdlp(app)?, resolve_ffmpeg(app)?);
         let mut args = runner.common_args(settings);
-        args.extend(build_format_selector(
+        args.extend(build_format_selector_with_audio(
             &task.format,
             quality,
             task.audio_language.as_deref(),
+            &settings.audio_only_format,
         )?);
         args.push("-o".into());
         args.push(build_output_path(settings, task));
@@ -141,33 +146,7 @@ impl DownloadService {
         if settings.skip_existing {
             args.push("--no-overwrites".into());
         }
-        if settings.embed_metadata {
-            args.push("--embed-metadata".into());
-        }
-        if settings.embed_thumbnail && task.format != "mp3" {
-            args.push("--embed-thumbnail".into());
-        }
-        if task.format != "mp3" {
-            match settings.subtitles.as_str() {
-                "auto" => {
-                    args.push("--write-auto-subs".into());
-                }
-                "language" => {
-                    args.push("--write-subs".into());
-                    args.push("--sub-langs".into());
-                    args.push(settings.subtitle_language.clone());
-                }
-                "all" => {
-                    args.push("--write-subs".into());
-                    args.push("--sub-langs".into());
-                    args.push("all".into());
-                }
-                _ => {}
-            }
-            if settings.embed_subtitles && settings.subtitles != "off" {
-                args.push("--embed-subs".into());
-            }
-        }
+        args.extend(extra_download_args(settings, task));
         if task.playlist_id.is_some() {
             if let Ok(archive) = settings::archive_path(app, &task.format, &task.quality) {
                 args.push("--download-archive".into());
@@ -465,4 +444,136 @@ pub fn emit_status(app: &AppHandle, task: &DownloadTask) {
             progress: task.progress,
         },
     );
+}
+
+
+const SPONSORBLOCK_CATEGORIES: &[&str] = &[
+    "sponsor",
+    "intro",
+    "outro",
+    "selfpromo",
+    "preview",
+    "filler",
+    "interaction",
+    "music_offtopic",
+];
+
+fn sponsorblock_list(values: &[String]) -> Option<String> {
+    let picked: Vec<&str> = values
+        .iter()
+        .map(|value| value.trim())
+        .filter(|value| SPONSORBLOCK_CATEGORIES.contains(value))
+        .collect();
+    (!picked.is_empty()).then(|| picked.join(","))
+}
+
+/// Thumbnail, subtitles, chapters and SponsorBlock flags for one download.
+/// Pure so it can be unit-tested without yt-dlp.
+pub(crate) fn extra_download_args(settings: &AppSettings, task: &DownloadTask) -> Vec<String> {
+    let mut args: Vec<String> = Vec::new();
+    let audio = task.format == "mp3";
+    let youtube = crate::sites::is_youtube(&task.url);
+    if settings.embed_metadata {
+        args.push("--embed-metadata".into());
+    }
+    if settings.embed_thumbnail {
+        args.push("--embed-thumbnail".into());
+        if audio {
+            args.push("--convert-thumbnails".into());
+            args.push("jpg".into());
+        }
+    }
+    if settings.embed_chapters {
+        args.push("--embed-chapters".into());
+    }
+    if !audio {
+        let lang = if settings.subtitle_language.trim().is_empty() {
+            "en".to_string()
+        } else {
+            settings.subtitle_language.trim().to_string()
+        };
+        match settings.subtitles.as_str() {
+            "auto" => {
+                args.push("--write-auto-subs".into());
+                args.push("--sub-langs".into());
+                args.push(lang);
+            }
+            "language" => {
+                args.push("--write-subs".into());
+                if settings.write_auto_subtitles {
+                    args.push("--write-auto-subs".into());
+                }
+                args.push("--sub-langs".into());
+                args.push(lang);
+            }
+            "all" => {
+                args.push("--write-subs".into());
+                args.push("--sub-langs".into());
+                args.push("all,-live_chat".into());
+            }
+            _ => {}
+        }
+        if settings.embed_subtitles && settings.subtitles != "off" {
+            args.push("--embed-subs".into());
+        }
+    }
+    if youtube {
+        if let Some(list) = sponsorblock_list(&settings.sponsorblock_remove) {
+            args.push("--sponsorblock-remove".into());
+            args.push(list);
+        }
+        if let Some(list) = sponsorblock_list(&settings.sponsorblock_mark) {
+            args.push("--sponsorblock-mark".into());
+            args.push(list);
+        }
+    }
+    args
+}
+
+#[cfg(test)]
+mod extra_args_tests {
+    use super::extra_download_args;
+    use crate::downloader::output::tests::{settings, task};
+
+    #[test]
+    fn adds_chapters_thumbnail_and_sponsorblock_for_youtube() {
+        let mut s = settings(false);
+        s.embed_chapters = true;
+        s.embed_thumbnail = true;
+        s.sponsorblock_remove = vec!["sponsor".into(), "intro".into(), "bogus".into()];
+        let t = task(Some("x"), None);
+        let args = extra_download_args(&s, &t);
+        assert!(args.contains(&"--embed-chapters".to_string()));
+        assert!(args.contains(&"--embed-thumbnail".to_string()));
+        let pos = args.iter().position(|a| a == "--sponsorblock-remove").unwrap();
+        assert_eq!(args[pos + 1], "sponsor,intro");
+    }
+
+    #[test]
+    fn sponsorblock_is_youtube_only_and_subs_follow_settings() {
+        let mut s = settings(false);
+        s.sponsorblock_remove = vec!["sponsor".into()];
+        s.subtitles = "language".into();
+        s.subtitle_language = "pt".into();
+        s.write_auto_subtitles = true;
+        s.embed_subtitles = true;
+        let mut t = task(Some("x"), None);
+        t.url = "https://vimeo.com/1".into();
+        let args = extra_download_args(&s, &t);
+        assert!(!args.iter().any(|a| a.starts_with("--sponsorblock")));
+        assert!(args.contains(&"--write-subs".to_string()));
+        assert!(args.contains(&"--write-auto-subs".to_string()));
+        assert!(args.contains(&"pt".to_string()));
+        assert!(args.contains(&"--embed-subs".to_string()));
+    }
+
+    #[test]
+    fn audio_only_skips_subtitles() {
+        let mut s = settings(false);
+        s.subtitles = "auto".into();
+        let mut t = task(Some("x"), None);
+        t.format = "mp3".into();
+        let args = extra_download_args(&s, &t);
+        assert!(!args.iter().any(|a| a.contains("subs")));
+    }
 }

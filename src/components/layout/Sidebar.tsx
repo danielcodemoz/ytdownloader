@@ -9,6 +9,7 @@ import {
   Info 
 } from "lucide-react";
 import type { MessageKey } from "../../i18n";
+import { AppLogo } from "../common/AppLogo";
 
 interface SidebarProps {
   currentView: string;
@@ -16,6 +17,7 @@ interface SidebarProps {
   queueCount: number;
   watchCount: number;
   scheduleCount: number;
+  appVersion: string;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
@@ -25,6 +27,7 @@ export function Sidebar({
   queueCount,
   watchCount,
   scheduleCount,
+  appVersion,
   t,
 }: SidebarProps) {
   const items = [
@@ -39,10 +42,10 @@ export function Sidebar({
   ];
 
   return (
-    <aside className="flex w-48 shrink-0 flex-col border-r border-border bg-surface">
-      <div className="flex h-14 items-center gap-2 border-b border-border px-4">
-        <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-accent to-purple-600" />
-        <div className="text-base font-semibold text-text">{t("appName")}</div>
+    <aside className="flex w-52 shrink-0 flex-col border-r border-border bg-gradient-to-b from-surface to-bg">
+      <div className="flex h-14 items-center gap-2.5 px-4">
+        <AppLogo size={26} />
+        <div className="text-[15px] font-semibold tracking-tight text-text">{t("appName")}</div>
       </div>
       <nav className="flex flex-1 flex-col gap-0.5 p-2">
         {items.map((item) => {
@@ -55,18 +58,21 @@ export function Sidebar({
               onClick={() => onNavigate(item.id)}
               className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
                 isActive
-                  ? "bg-accent text-white"
-                  : "text-muted hover:bg-bg hover:text-text"
+                  ? "bg-surface-2 text-text"
+                  : "text-muted hover:bg-surface-2/60 hover:text-text"
               }`}
             >
+              {isActive ? (
+                <span className="absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-accent" aria-hidden />
+              ) : null}
               <Icon size={18} />
               <span className="flex-1 text-left">{item.label}</span>
               {item.badge !== undefined && item.badge > 0 ? (
                 <span
                   className={`rounded-full px-1.5 py-0.5 text-xs font-medium ${
                     isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-accent/10 text-accent"
+                      ? "bg-accent text-white"
+                      : "bg-surface-2 text-muted"
                   }`}
                 >
                   {item.badge}
@@ -76,6 +82,7 @@ export function Sidebar({
           );
         })}
       </nav>
+      <div className="px-4 py-3 text-[11px] text-muted">v{appVersion} · danielpro.dev</div>
     </aside>
   );
 }

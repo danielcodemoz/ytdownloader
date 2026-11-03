@@ -126,6 +126,7 @@ export interface AppSettings {
   globalShortcutsEnabled: boolean;
   shortcutDownloadVideo: string;
   shortcutDownloadAudio: string;
+  rightsNoticeAccepted: boolean;
 }
 
 export interface BinaryVersions {
@@ -252,14 +253,46 @@ export interface YtdlpUpdateInfo {
   releaseUrl: string | null;
 }
 
+export type ToolId =
+  | "trim"
+  | "compress"
+  | "convertVideo"
+  | "gif"
+  | "extractAudio"
+  | "convertAudio"
+  | "resize"
+  | "removeAudio";
+
 export interface FFmpegJob {
   id: string;
-  operation: string;
+  tool: ToolId;
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   progress: number;
   inputPath: string;
   outputPath: string | null;
   error: string | null;
+  startedAt: string;
+}
+
+export interface ToolOptions {
+  start?: number | null;
+  end?: number | null;
+  duration?: number | null;
+  fastCopy?: boolean;
+  targetSizeMb?: number | null;
+  quality?: string | null;
+  fps?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface ToolRequest {
+  tool: ToolId;
+  inputPath: string;
+  /** Empty: save next to the input with a new name. */
+  outputPath: string;
+  format: string;
+  options: ToolOptions;
 }
 
 export interface MediaInfo {
@@ -268,12 +301,25 @@ export interface MediaInfo {
   height: number | null;
   codec: string | null;
   audioCodec: string | null;
+  fps: string | null;
+  sampleRate: string | null;
+  channels: number | null;
   bitrate: string | null;
   format: string | null;
   size: number | null;
+  hasVideo: boolean;
+  hasAudio: boolean;
 }
 
-export interface HistoryStats {
-  totalFiles: number;
-  totalSizeMB: number;
+export interface DownloadStats {
+  files: number;
+  bytes: number;
+}
+
+export interface AppUpdateInfo {
+  available: boolean;
+  current: string;
+  version: string | null;
+  notes: string | null;
+  date: string | null;
 }

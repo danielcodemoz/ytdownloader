@@ -48,3 +48,7 @@ Thumbs.db
 Desktop.ini
 *.tmp
 *.bak
+
+# Updater signing keys (never commit)
+*.key
+*.key.pub

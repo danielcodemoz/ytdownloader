@@ -1,7 +1,11 @@
-import { useState, useEffect, useRef } from "react";
-import { Clipboard, ChevronDown, ChevronUp } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Clipboard, Music, Video } from "lucide-react";
 import type { MessageKey } from "../../i18n";
-import type { HistoryItem } from "../../types";
+import type { AppSettings, DownloadStats } from "../../types";
+import { SITE_LABELS, sitesInText, type SiteId } from "../../lib/sites";
+import { formatBytes } from "../../lib/formatting";
+import { DownloadOptions } from "../common/DownloadOptions";
+import { SiteBadge } from "../common/SiteBadge";
 
 interface HomeViewProps {
   input: string;
@@ -9,7 +13,11 @@ interface HomeViewProps {
   onSubmit: () => void;
   analyzing: boolean;
   error: string | null;
-  historyItems: HistoryItem[];
+  stats: DownloadStats | null;
+  audioOnly: boolean;
+  onAudioOnlyChange: (audioOnly: boolean) => void;
+  settings: AppSettings;
+  onOptionsChange: (partial: Partial<AppSettings>) => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
@@ -19,142 +27,140 @@ export function HomeView({
   onSubmit,
   analyzing,
   error,
-  historyItems,
+  stats,
+  audioOnly,
+  onAudioOnlyChange,
+  settings,
+  onOptionsChange,
   t,
 }: HomeViewProps) {
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [multiInput, setMultiInput] = useState("");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [showOptions, setShowOptions] = useState(false);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const sites = sitesInText(input);
 
   useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.focus();
-    }
+    boxRef.current?.focus();
   }, []);
 
-  const stats = {
-    totalFiles: historyItems.filter((item) => item.status === "completed").length,
-    totalSizeMB: historyItems
-      .filter((item) => item.filePath)
-      .reduce((sum, item) => {
-        try {
-          // Would need to call a backend command to get actual file sizes
-          return sum;
-        } catch {
-          return sum;
-        }
-      }, 0),
-  };
-
-  const handlePaste = async () => {
+  const pasteFromClipboard = async () => {
     try {
       const text = await navigator.clipboard.readText();
-      if (text) {
-        onChange(text);
-      }
+      if (text) onChange(input.trim() ? `${input.trim()}\n${text.trim()}` : text.trim());
+      boxRef.current?.focus();
     } catch {
-      // Clipboard permission denied
+      // Clipboard permission denied: Ctrl+V in the box still works.
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      onSubmit();
-    }
-    if ((e.ctrlKey || e.metaKey) && e.key === "v") {
-      void handlePaste();
+  const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!analyzing) onSubmit();
     }
   };
 
-  const handleMultiSubmit = () => {
-    if (multiInput.trim()) {
-      onChange(multiInput);
-      setMultiInput("");
-      onSubmit();
-    }
-  };
+  const rows = Math.min(6, Math.max(2, input.split("\n").length));
+  const audioLabel = settings.audioOnlyFormat === "m4a" ? "M4A" : "MP3";
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 p-8">
-      <div className="w-full max-w-2xl space-y-6">
+    <div className="flex flex-1 flex-col overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-5 px-8 py-10">
         <div className="text-center">
-          <h1 className="text-3xl font-bold text-text">{t("appName")}</h1>
-          <p className="mt-2 text-muted">{t("tagline")}</p>
+          <h1 className="text-3xl font-semibold tracking-tight">{t("pasteLinkTitle")}</h1>
+          <p className="mt-2 text-sm text-muted">
+            {(Object.keys(SITE_LABELS) as SiteId[]).map((id) => SITE_LABELS[id]).join(" · ")}
+          </p>
         </div>
 
-        <div className="relative">
-          <input
-            ref={inputRef}
-            type="text"
+        <div className="rounded-2xl border border-border bg-surface p-2 shadow-[var(--shadow)] focus-within:border-muted">
+          <textarea
+            ref={boxRef}
             value={input}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={handleKeyDown}
+            rows={rows}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={onKeyDown}
             placeholder={t("pasteLink")}
             disabled={analyzing}
-            className="w-full rounded-xl border-2 border-border bg-surface px-6 py-4 text-base text-text placeholder:text-muted focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            aria-label={t("pasteLink")}
+            className="block w-full resize-none bg-transparent px-4 py-3 text-base leading-6 text-text placeholder:text-muted focus:outline-none disabled:opacity-60"
           />
-          <button
-            type="button"
-            onClick={handlePaste}
-            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-muted transition-colors hover:bg-bg hover:text-text"
-            title="Paste (Ctrl+V)"
-          >
-            <Clipboard size={20} />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 px-2 pb-1">
+            <div className="flex min-h-6 flex-1 flex-wrap items-center gap-1.5">
+              {sites.map((site) => (
+                <SiteBadge key={site} site={site} />
+              ))}
+            </div>
+            <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label={t("format")}>
+              <button
+                type="button"
+                aria-pressed={!audioOnly}
+                onClick={() => onAudioOnlyChange(false)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${
+                  !audioOnly ? "bg-surface-2 text-text" : "text-muted hover:text-text"
+                }`}
+              >
+                <Video size={14} /> {t("videoShort")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={audioOnly}
+                onClick={() => onAudioOnlyChange(true)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${
+                  audioOnly ? "bg-surface-2 text-text" : "text-muted hover:text-text"
+                }`}
+              >
+                <Music size={14} /> {t("audioShort", { codec: audioLabel })}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => void pasteFromClipboard()}
+              className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-text"
+              title={t("pasteButton")}
+              aria-label={t("pasteButton")}
+            >
+              <Clipboard size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={onSubmit}
+              disabled={analyzing || !input.trim()}
+              className="rounded-lg bg-accent px-5 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {analyzing ? t("analyzing") : t("analyze")}
+            </button>
+          </div>
         </div>
 
-        <p className="text-center text-sm text-muted">{t("pasteHint")}</p>
+        <p className="text-center text-xs text-muted">{t("pasteHint")}</p>
 
         {error ? (
-          <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+          <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-text">
             {error}
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-2">
+        <div>
           <button
             type="button"
-            onClick={() => setShowAdvanced(!showAdvanced)}
-            className="flex items-center justify-center gap-2 text-sm text-muted hover:text-text"
+            onClick={() => setShowOptions((open) => !open)}
+            aria-expanded={showOptions}
+            className="mx-auto flex items-center gap-1.5 text-sm text-muted hover:text-text"
           >
-            <span>{showAdvanced ? t("advancedOptions") : t("manyLinks")}</span>
-            {showAdvanced ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            {t("advancedOptions")}
+            {showOptions ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </button>
-
-          {showAdvanced ? (
-            <div className="rounded-lg border border-border bg-surface p-4">
-              <label className="block text-sm font-medium text-text">
-                {t("manyLinks")}
-              </label>
-              <textarea
-                ref={textareaRef}
-                value={multiInput}
-                onChange={(e) => setMultiInput(e.target.value)}
-                placeholder="https://youtube.com/watch?v=...&#10;https://youtube.com/watch?v=..."
-                rows={5}
-                className="mt-2 w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text placeholder:text-muted focus:border-accent focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleMultiSubmit}
-                disabled={!multiInput.trim() || analyzing}
-                className="mt-3 w-full rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {analyzing ? t("analyzing") : t("analyze")}
-              </button>
+          {showOptions ? (
+            <div className="mt-3 rounded-xl border border-border bg-surface px-4 py-1">
+              <DownloadOptions settings={settings} onChange={onOptionsChange} t={t} />
             </div>
           ) : null}
         </div>
 
-        {stats.totalFiles > 0 ? (
-          <div className="rounded-lg border border-border bg-surface px-4 py-3 text-center text-sm text-muted">
-            {t("savedStats", {
-              files: stats.totalFiles,
-              size: Math.round(stats.totalSizeMB),
-            })}
-          </div>
+        {stats && stats.files > 0 ? (
+          <p className="text-center text-xs text-muted">
+            {t("savedStats", { files: stats.files, size: formatBytes(stats.bytes) })}
+          </p>
         ) : null}
       </div>
     </div>

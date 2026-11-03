@@ -8,6 +8,8 @@ interface ModalProps {
   widthClass?: string;
   bodyClassName?: string;
   footer?: ReactNode;
+  /** Render inline as a full page (sidebar views) instead of an overlay. */
+  asPage?: boolean;
 }
 
 export function Modal({
@@ -17,14 +19,34 @@ export function Modal({
   widthClass = "w-[720px]",
   bodyClassName,
   footer,
+  asPage = false,
 }: ModalProps) {
   useEffect(() => {
+    if (asPage) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, asPage]);
+
+  if (asPage) {
+    return (
+      <section className="flex min-h-0 flex-1 flex-col">
+        <header className="border-b border-border px-8 py-5">
+          <h2 className="text-xl font-semibold">{title}</h2>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
+          <div className="mx-auto max-w-3xl">{children}</div>
+        </div>
+        {footer ? (
+          <footer className="border-t border-border px-8 py-4">
+            <div className="mx-auto max-w-3xl">{footer}</div>
+          </footer>
+        ) : null}
+      </section>
+    );
+  }
 
   return (
     <div

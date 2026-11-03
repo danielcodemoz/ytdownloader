@@ -24,7 +24,7 @@ impl AppError {
             AppError::MissingBinary(name) => {
                 format!("{name} is missing or unavailable")
             }
-            AppError::InvalidUrl(_) => "This is not a supported YouTube URL.".into(),
+            AppError::InvalidUrl(_) => "This link is not from a supported site.".into(),
             AppError::Io(err) => format!("File system error: {err}"),
             AppError::Json(_) => "Could not read video information.".into(),
             AppError::Tauri(_) => "Application error.".into(),
@@ -52,6 +52,24 @@ pub fn map_ytdlp_error(stderr: &str, cancelled: bool) -> String {
         || lower.contains("confirm your age")
     {
         return "Age-restricted content requires authentication".into();
+    }
+    if lower.contains("login required")
+        || lower.contains("log in")
+        || lower.contains("login to")
+        || lower.contains("requires authentication")
+        || lower.contains("you need to log in")
+        || lower.contains("use --cookies")
+        || lower.contains("cookies-from-browser")
+        || lower.contains("this content isn't available")
+        || lower.contains("not available to everyone")
+    {
+        return "This post is private or needs a login. Only public videos can be downloaded; for your own account, turn on browser cookies in Settings.".into();
+    }
+    if lower.contains("drm") {
+        return "This video is DRM-protected and cannot be downloaded.".into();
+    }
+    if lower.contains("unsupported url") {
+        return "This link is not a video ytDownloader can read.".into();
     }
     if lower.contains("members-only") || lower.contains("join this channel") {
         return "This video requires channel membership or authentication".into();

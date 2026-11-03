@@ -104,7 +104,7 @@ pub fn find_downloaded_file(settings: &AppSettings, task: &DownloadTask) -> Opti
         }
     }
     let dir = expected_output_dir(settings, task);
-    let ext = if task.format == "mp3" { "mp3" } else { "mp4" };
+    let exts: &[&str] = if task.format == "mp3" { &["mp3", "m4a"] } else { &["mp4"] };
     let id = task.video_id.to_lowercase();
     let mut best: Option<(SystemTime, PathBuf)> = None;
     let entries = std::fs::read_dir(&dir).ok()?;
@@ -114,7 +114,8 @@ pub fn find_downloaded_file(settings: &AppSettings, task: &DownloadTask) -> Opti
             Some(name) => name.to_string(),
             None => continue,
         };
-        if !name.to_lowercase().ends_with(&format!(".{ext}")) {
+        let lower_name = name.to_lowercase();
+        if !exts.iter().any(|ext| lower_name.ends_with(&format!(".{ext}"))) {
             continue;
         }
         if is_intermediate_media_path(&path.to_string_lossy()) {
@@ -206,11 +207,11 @@ pub fn quality_fallback_warning(language: &str, requested: &str, width: u32, hei
 
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::models::{AppSettings, DownloadStatus, DownloadTask};
 
-    fn settings(create_folder: bool) -> AppSettings {
+    pub(crate) fn settings(create_folder: bool) -> AppSettings {
         AppSettings {
             theme: "dark".into(),
             language: "en".into(),
@@ -229,10 +230,19 @@ mod tests {
             browser: "chrome".into(),
             enable_technical_logs: false,
             debug_mode: false,
+            audio_only_format: "mp3".into(),
+            write_auto_subtitles: false,
+            embed_chapters: false,
+            sponsorblock_remove: vec![],
+            sponsorblock_mark: vec![],
+            global_shortcuts_enabled: false,
+            shortcut_download_video: "CommandOrControl+Shift+D".into(),
+            shortcut_download_audio: "CommandOrControl+Shift+M".into(),
+            rights_notice_accepted: false,
         }
     }
 
-    fn task(title: Option<&str>, index: Option<i64>) -> DownloadTask {
+    pub(crate) fn task(title: Option<&str>, index: Option<i64>) -> DownloadTask {
         DownloadTask {
             id: "t1".into(),
             video_id: "abc".into(),

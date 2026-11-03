@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Emitter};
 
-use crate::url_safety::extract_youtube_urls;
+use crate::sites::extract_supported_urls;
 
 pub fn spawn_clipboard_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
@@ -16,7 +16,7 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
                 continue;
             }
             last = text.clone();
-            let urls = extract_youtube_urls(&text);
+            let urls = extract_supported_urls(&text);
             if !urls.is_empty() {
                 let _ = app.emit("clipboard://urls", urls);
             }

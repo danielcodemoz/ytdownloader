@@ -50,6 +50,7 @@ pub fn default_settings(app: &AppHandle) -> AppSettings {
         global_shortcuts_enabled: false,
         shortcut_download_video: "CommandOrControl+Shift+D".into(),
         shortcut_download_audio: "CommandOrControl+Shift+M".into(),
+        rights_notice_accepted: false,
     }
 }
 
@@ -73,7 +74,21 @@ pub fn load_settings(app: &AppHandle) -> AppSettings {
     if settings.download_directory.trim().is_empty() {
         settings.download_directory = default_download_dir(app);
     }
+    normalize_new_fields(&mut settings);
     settings
+}
+
+/// Settings saved by v1.0 lack the v1.1 fields; give them sane values.
+pub fn normalize_new_fields(settings: &mut AppSettings) {
+    if settings.audio_only_format != "mp3" && settings.audio_only_format != "m4a" {
+        settings.audio_only_format = "mp3".into();
+    }
+    if settings.shortcut_download_video.trim().is_empty() {
+        settings.shortcut_download_video = "CommandOrControl+Shift+D".into();
+    }
+    if settings.shortcut_download_audio.trim().is_empty() {
+        settings.shortcut_download_audio = "CommandOrControl+Shift+M".into();
+    }
 }
 
 pub fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), AppError> {
