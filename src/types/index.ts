@@ -118,6 +118,14 @@ export interface AppSettings {
   browser: BrowserChoice;
   enableTechnicalLogs: boolean;
   debugMode: boolean;
+  audioOnlyFormat: string;
+  writeAutoSubtitles: boolean;
+  embedChapters: boolean;
+  sponsorblockRemove: string[];
+  sponsorblockMark: string[];
+  globalShortcutsEnabled: boolean;
+  shortcutDownloadVideo: string;
+  shortcutDownloadAudio: string;
 }
 
 export interface BinaryVersions {
@@ -242,4 +250,30 @@ export interface YtdlpUpdateInfo {
   latest: string | null;
   updateAvailable: boolean;
   releaseUrl: string | null;
+}
+
+export interface FFmpegJob {
+  id: string;
+  operation: string;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  progress: number;
+  inputPath: string;
+  outputPath: string | null;
+  error: string | null;
+}
+
+export interface MediaInfo {
+  duration: number | null;
+  width: number | null;
+  height: number | null;
+  codec: string | null;
+  audioCodec: string | null;
+  bitrate: string | null;
+  format: string | null;
+  size: number | null;
+}
+
+export interface HistoryStats {
+  totalFiles: number;
+  totalSizeMB: number;
 }

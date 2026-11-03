@@ -42,6 +42,14 @@ pub fn default_settings(app: &AppHandle) -> AppSettings {
         browser: "chrome".into(),
         enable_technical_logs: false,
         debug_mode: false,
+        audio_only_format: "mp3".into(),
+        write_auto_subtitles: false,
+        embed_chapters: true,
+        sponsorblock_remove: vec![],
+        sponsorblock_mark: vec![],
+        global_shortcuts_enabled: false,
+        shortcut_download_video: "CommandOrControl+Shift+D".into(),
+        shortcut_download_audio: "CommandOrControl+Shift+M".into(),
     }
 }
 

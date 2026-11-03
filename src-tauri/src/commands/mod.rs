@@ -15,6 +15,10 @@ use crate::errors::AppError;
 use crate::history;
 use crate::logging::LogStore;
 use crate::media::ffmpeg::{ffmpeg_status, ffprobe_status, ytdlp_status};
+use crate::media::tools::{
+    CompressRequest, ConvertRequest, ExtractAudioRequest, FFmpegJob, GifRequest, MediaInfo,
+    ResizeRequest, TrimRequest,
+};
 use crate::models::{
     AnalyzeResult, AppSettings, AudioProbeResult, BinaryVersions, CreateScheduleRequest,
     DiagnosticsInfo, DownloadTask, HistoryItem, LogEntry, ScheduledDownload, StartDownloadsRequest,
@@ -22,10 +26,12 @@ use crate::models::{
 };
 use crate::schedule;
 use crate::settings;
+use crate::tools_manager::ToolsManager;
 use crate::watch;
 
 pub struct AppState {
     pub manager: Arc<DownloadManager>,
+    pub tools: Arc<ToolsManager>,
 }
 
 fn err(error: AppError) -> String {
@@ -460,4 +466,256 @@ fn atomic_replace(dest: &Path, bytes: &[u8]) -> Result<(), AppError> {
             Err(error.into())
         }
     }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_get_media_info(
+    app: AppHandle,
+    path: String,
+) -> Result<MediaInfo, String> {
+    crate::media::tools::get_media_info(&app, &path)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn ffmpeg_trim_video(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: TrimRequest,
+) -> Result<String, String> {
+    let job_id = state.tools.create_job("Trim Video".into(), request.input_path.clone()).await;
+    let progress_tx = state.tools.get_progress_sender();
+    
+    match crate::media::tools::trim_video(&app, request, job_id.clone(), progress_tx).await {
+        Ok(output) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Completed,
+                Some(output.clone()),
+                None,
+            ).await;
+            Ok(job_id)
+        }
+        Err(e) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Failed,
+                None,
+                Some(e.to_string()),
+            ).await;
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_compress_video(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: CompressRequest,
+) -> Result<String, String> {
+    let job_id = state.tools.create_job("Compress Video".into(), request.input_path.clone()).await;
+    let progress_tx = state.tools.get_progress_sender();
+    
+    match crate::media::tools::compress_video(&app, request, job_id.clone(), progress_tx).await {
+        Ok(output) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Completed,
+                Some(output.clone()),
+                None,
+            ).await;
+            Ok(job_id)
+        }
+        Err(e) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Failed,
+                None,
+                Some(e.to_string()),
+            ).await;
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_convert_format(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ConvertRequest,
+) -> Result<String, String> {
+    let job_id = state.tools.create_job("Convert Format".into(), request.input_path.clone()).await;
+    let progress_tx = state.tools.get_progress_sender();
+    
+    match crate::media::tools::convert_format(&app, request, job_id.clone(), progress_tx).await {
+        Ok(output) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Completed,
+                Some(output.clone()),
+                None,
+            ).await;
+            Ok(job_id)
+        }
+        Err(e) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Failed,
+                None,
+                Some(e.to_string()),
+            ).await;
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_create_gif(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: GifRequest,
+) -> Result<String, String> {
+    let job_id = state.tools.create_job("Create GIF".into(), request.input_path.clone()).await;
+    let progress_tx = state.tools.get_progress_sender();
+    
+    match crate::media::tools::create_gif(&app, request, job_id.clone(), progress_tx).await {
+        Ok(output) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Completed,
+                Some(output.clone()),
+                None,
+            ).await;
+            Ok(job_id)
+        }
+        Err(e) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Failed,
+                None,
+                Some(e.to_string()),
+            ).await;
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_extract_audio(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ExtractAudioRequest,
+) -> Result<String, String> {
+    let job_id = state.tools.create_job("Extract Audio".into(), request.input_path.clone()).await;
+    let progress_tx = state.tools.get_progress_sender();
+    
+    match crate::media::tools::extract_audio(&app, request, job_id.clone(), progress_tx).await {
+        Ok(output) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Completed,
+                Some(output.clone()),
+                None,
+            ).await;
+            Ok(job_id)
+        }
+        Err(e) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Failed,
+                None,
+                Some(e.to_string()),
+            ).await;
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_resize_video(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ResizeRequest,
+) -> Result<String, String> {
+    let job_id = state.tools.create_job("Resize Video".into(), request.input_path.clone()).await;
+    let progress_tx = state.tools.get_progress_sender();
+    
+    match crate::media::tools::resize_video(&app, request, job_id.clone(), progress_tx).await {
+        Ok(output) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Completed,
+                Some(output.clone()),
+                None,
+            ).await;
+            Ok(job_id)
+        }
+        Err(e) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Failed,
+                None,
+                Some(e.to_string()),
+            ).await;
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_remove_audio(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input_path: String,
+    output_path: String,
+) -> Result<String, String> {
+    let job_id = state.tools.create_job("Remove Audio".into(), input_path.clone()).await;
+    let progress_tx = state.tools.get_progress_sender();
+    
+    match crate::media::tools::remove_audio_track(&app, &input_path, &output_path, job_id.clone(), progress_tx).await {
+        Ok(output) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Completed,
+                Some(output.clone()),
+                None,
+            ).await;
+            Ok(job_id)
+        }
+        Err(e) => {
+            state.tools.update_job_status(
+                &job_id,
+                crate::media::tools::JobStatus::Failed,
+                None,
+                Some(e.to_string()),
+            ).await;
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_get_job(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<Option<FFmpegJob>, String> {
+    Ok(state.tools.get_job(&job_id).await)
+}
+
+#[tauri::command]
+pub async fn ffmpeg_list_jobs(
+    state: State<'_, AppState>,
+) -> Result<Vec<FFmpegJob>, String> {
+    Ok(state.tools.list_jobs().await)
+}
+
+#[tauri::command]
+pub async fn ffmpeg_remove_job(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<(), String> {
+    state.tools.remove_job(&job_id).await;
+    Ok(())
 }

@@ -11,6 +11,7 @@ mod notify;
 mod pdf;
 mod schedule;
 mod settings;
+mod tools_manager;
 mod url_safety;
 mod watch;
 
@@ -39,10 +40,11 @@ pub fn run() {
             let settings = settings::load_settings(app.handle());
             let manager =
                 downloader::queue::DownloadManager::new(app.handle().clone(), settings.parallel_downloads);
+            let tools = Arc::new(tools_manager::ToolsManager::new());
             watch::spawn_watch_loop(app.handle().clone(), manager.clone());
             schedule::spawn_schedule_loop(app.handle().clone(), manager.clone());
             clipboard::spawn_clipboard_watcher(app.handle().clone());
-            app.manage(AppState { manager });
+            app.manage(AppState { manager, tools });
             let _ = settings::app_temp_dir(app.handle());
             setup_tray(app.handle())?;
             Ok(())
@@ -86,6 +88,17 @@ pub fn run() {
             commands::open_folder,
             commands::open_app_data_folder,
             commands::get_logs,
+            commands::ffmpeg_get_media_info,
+            commands::ffmpeg_trim_video,
+            commands::ffmpeg_compress_video,
+            commands::ffmpeg_convert_format,
+            commands::ffmpeg_create_gif,
+            commands::ffmpeg_extract_audio,
+            commands::ffmpeg_resize_video,
+            commands::ffmpeg_remove_audio,
+            commands::ffmpeg_get_job,
+            commands::ffmpeg_list_jobs,
+            commands::ffmpeg_remove_job,
         ])
         .build(tauri::generate_context!())
         .expect("error while running ytDownloader")

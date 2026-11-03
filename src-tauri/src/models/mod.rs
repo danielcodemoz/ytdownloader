@@ -121,6 +121,22 @@ pub struct AppSettings {
     pub browser: String,
     pub enable_technical_logs: bool,
     pub debug_mode: bool,
+    #[serde(default)]
+    pub audio_only_format: String,
+    #[serde(default)]
+    pub write_auto_subtitles: bool,
+    #[serde(default)]
+    pub embed_chapters: bool,
+    #[serde(default)]
+    pub sponsorblock_remove: Vec<String>,
+    #[serde(default)]
+    pub sponsorblock_mark: Vec<String>,
+    #[serde(default)]
+    pub global_shortcuts_enabled: bool,
+    #[serde(default)]
+    pub shortcut_download_video: String,
+    #[serde(default)]
+    pub shortcut_download_audio: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

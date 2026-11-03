@@ -18,6 +18,8 @@ import type {
   WatchPlaylistRequest,
   WatchedPlaylist,
   YtdlpUpdateInfo,
+  FFmpegJob,
+  MediaInfo,
 } from "../types";
 
 export async function invokeCmd<T>(
@@ -85,6 +87,56 @@ export const api = {
   openAppDataFolder: () => invokeCmd<void>("open_app_data_folder"),
   clearYtdlpCache: () => invokeCmd<void>("clear_ytdlp_cache"),
   getLogs: () => invokeCmd<LogEntry[]>("get_logs"),
+  ffmpegGetMediaInfo: (path: string) =>
+    invokeCmd<MediaInfo>("ffmpeg_get_media_info", { path }),
+  ffmpegTrimVideo: (request: {
+    inputPath: string;
+    outputPath: string;
+    startTime: number;
+    endTime: number;
+    fastCopy: boolean;
+  }) => invokeCmd<string>("ffmpeg_trim_video", { request }),
+  ffmpegCompressVideo: (request: {
+    inputPath: string;
+    outputPath: string;
+    targetSizeMb: number | null;
+    qualityPreset: string | null;
+  }) => invokeCmd<string>("ffmpeg_compress_video", { request }),
+  ffmpegConvertFormat: (request: {
+    inputPath: string;
+    outputPath: string;
+    format: string;
+  }) => invokeCmd<string>("ffmpeg_convert_format", { request }),
+  ffmpegCreateGif: (request: {
+    inputPath: string;
+    outputPath: string;
+    fps: number;
+    width: number;
+    startTime: number;
+    duration: number;
+  }) => invokeCmd<string>("ffmpeg_create_gif", { request }),
+  ffmpegExtractAudio: (request: {
+    inputPath: string;
+    outputPath: string;
+    format: string;
+  }) => invokeCmd<string>("ffmpeg_extract_audio", { request }),
+  ffmpegResizeVideo: (request: {
+    inputPath: string;
+    outputPath: string;
+    width: number;
+    height: number;
+  }) => invokeCmd<string>("ffmpeg_resize_video", { request }),
+  ffmpegRemoveAudio: (inputPath: string, outputPath: string) =>
+    invokeCmd<string>("ffmpeg_remove_audio", { inputPath, outputPath }),
+  ffmpegGetJob: (jobId: string) =>
+    invokeCmd<FFmpegJob | null>("ffmpeg_get_job", { jobId }),
+  ffmpegListJobs: () => invokeCmd<FFmpegJob[]>("ffmpeg_list_jobs"),
+  ffmpegRemoveJob: (jobId: string) =>
+    invokeCmd<void>("ffmpeg_remove_job", { jobId }),
+  chooseFile: (options: { title: string; filters?: { name: string; extensions: string[] }[] }) =>
+    invokeCmd<string | null>("choose_file", options),
+  saveFile: (options: { title: string; defaultPath?: string; filters?: { name: string; extensions: string[] }[] }) =>
+    invokeCmd<string | null>("save_file", options),
 };
 
 export function onProgress(
