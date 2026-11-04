@@ -31,7 +31,7 @@
       "endpoints": [
         "https://youtubedownloader.danielpro.dev/updates/latest.json"
       ],
-      "pubkey": "UPDATE_PUBKEY_PLACEHOLDER_REPLACE_BEFORE_PRODUCTION",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE0NjBGRTAxOEI2MUI4NUQKUldSZHVHR0xBZjVnRksrYnFaU3Qyei9SclZ4eHA5TUlEM05hODRPR3BiK3lKMjRPSWtHSzRMWDcK",
       "windows": {
         "installMode": "passive"
       }
