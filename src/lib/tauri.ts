@@ -103,6 +103,10 @@ export const api = {
     title: string;
     filters?: { name: string; extensions: string[] }[];
   }) => invokeCmd<string | null>("choose_file", options),
+  chooseFiles: (options: {
+    title: string;
+    filters?: { name: string; extensions: string[] }[];
+  }) => invokeCmd<string[]>("choose_files", options),
   saveFile: (options: {
     title: string;
     defaultPath?: string;

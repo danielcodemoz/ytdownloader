@@ -48,3 +48,37 @@ export function folderOf(path: string): string {
   const index = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
   return index > 0 ? path.slice(0, index) : path;
 }
+
+/** Tools that accept several files and process them one after another. */
+export const BATCH_TOOLS: ToolKey[] = ["convertVideo", "compress", "extractAudio", "convertAudio", "resize", "removeAudio"];
+
+export function supportsBatch(tool: ToolKey): boolean {
+  return BATCH_TOOLS.includes(tool);
+}
+
+/** Output size for a resolution preset, keeping aspect ratio and even numbers. */
+export function presetDimensions(srcW: number, srcH: number, target: number): { width: number; height: number } {
+  if (!(srcW > 0) || !(srcH > 0)) return { width: Math.round((target * 16) / 9 / 2) * 2, height: target };
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+  if (srcW >= srcH) return { width: even((srcW * target) / srcH), height: even(target) };
+  return { width: even(target), height: even((srcH * target) / srcW) };
+}
+
+/** Keep a trim range valid: 0 <= start < end <= duration, at least `gap` apart. */
+export function clampRange(start: number, end: number, duration: number, gap = 0.1): [number, number] {
+  const d = Math.max(0, duration);
+  let s = Math.min(Math.max(0, start), Math.max(0, d - gap));
+  let e = Math.min(Math.max(end, s + gap), d);
+  if (e - s < gap) s = Math.max(0, e - gap);
+  return [Number(s.toFixed(2)), Number(e.toFixed(2))];
+}
+
+/** Seconds -> "m:ss.s" or "h:mm:ss.s" (parseTime reads both). */
+export function formatClock(seconds: number): string {
+  const total = Math.max(0, seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const sec = s.toFixed(1).padStart(4, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}

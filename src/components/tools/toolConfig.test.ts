@@ -20,3 +20,20 @@ describe("tool helpers", () => {
     expect(folderOf("/home/a/b.mp4")).toBe("/home/a");
   });
 });
+
+import { clampRange, formatClock, presetDimensions, supportsBatch } from "./toolConfig";
+describe("editor helpers", () => {
+  it("keeps aspect for presets", () => {
+    expect(presetDimensions(1920, 1080, 720)).toEqual({ width: 1280, height: 720 });
+    expect(presetDimensions(1080, 1920, 720)).toEqual({ width: 720, height: 1280 });
+  });
+  it("clamps ranges", () => {
+    expect(clampRange(-5, 200, 100)).toEqual([0, 100]);
+    expect(clampRange(50, 40, 100)).toEqual([50, 50.1]);
+  });
+  it("formats clock and batch tools", () => {
+    expect(formatClock(83.5)).toBe("1:23.5");
+    expect(supportsBatch("compress")).toBe(true);
+    expect(supportsBatch("trim")).toBe(false);
+  });
+});

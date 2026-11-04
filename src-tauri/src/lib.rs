@@ -99,6 +99,7 @@ pub fn run() {
             commands::tools_start_job,
             commands::tools_cancel_job,
             commands::choose_file,
+            commands::choose_files,
             commands::save_file,
             commands::app_check_update,
             commands::app_install_update,

@@ -544,7 +544,48 @@ pub async fn choose_file(
     dialog.pick_file(move |file| {
         let _ = tx.send(file);
     });
-    Ok(rx.await.unwrap_or(None).map(file_path_string))
+    let picked = rx.await.unwrap_or(None).map(file_path_string);
+    if let Some(path) = picked.as_ref() {
+        allow_preview(&app, path);
+    }
+    Ok(picked)
+}
+
+/// Let the webview preview exactly this user-picked file (asset protocol);
+/// the static scope in tauri.conf.json is empty.
+fn allow_preview(app: &AppHandle, path: &str) {
+    let file = PathBuf::from(path);
+    if file.is_file() {
+        let _ = app.asset_protocol_scope().allow_file(&file);
+    }
+}
+
+#[tauri::command]
+pub async fn choose_files(
+    app: AppHandle,
+    title: String,
+    filters: Option<Vec<DialogFilter>>,
+) -> Result<Vec<String>, String> {
+    let (tx, rx) = oneshot::channel();
+    let mut dialog = app.dialog().file().set_title(title);
+    for filter in filters.unwrap_or_default() {
+        let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
+        dialog = dialog.add_filter(filter.name, &exts);
+    }
+    dialog.pick_files(move |files| {
+        let _ = tx.send(files);
+    });
+    let picked: Vec<String> = rx
+        .await
+        .unwrap_or(None)
+        .unwrap_or_default()
+        .into_iter()
+        .map(file_path_string)
+        .collect();
+    for path in &picked {
+        allow_preview(&app, path);
+    }
+    Ok(picked)
 }
 
 #[tauri::command]
