@@ -102,18 +102,19 @@ input:focus-visible {
   background: #c8c8ce;
 }
 
-/* Home paste card: soft platform-coloured border glow (ring only). */
-.glow-card > :not(.glow-ring) {
-  position: relative;
-  z-index: 1;
+/* Home paste card: platform-coloured border glow. The rings sit behind the
+   card (isolated stacking context) and extend past its edge, so only a thin
+   crisp line plus a soft blurred halo show around the margins. No CSS masks. */
+.glow-card {
+  isolation: isolate;
 }
 .glow-ring {
   position: absolute;
-  inset: -1px;
+  inset: -1.5px;
   border-radius: inherit;
   pointer-events: none;
+  z-index: -1;
   transition: opacity 600ms ease;
-  will-change: opacity;
 }
 .glow-ring::before,
 .glow-ring::after {
@@ -121,24 +122,20 @@ input:focus-visible {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  padding: 1.5px;
   background: var(--glow);
   background-size: 200% 200%;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   animation: glow-shimmer 8s ease-in-out infinite;
 }
 .glow-ring::before {
-  opacity: 0.7;
+  opacity: 0.95;
 }
 .glow-ring::after {
-  padding: 3px;
-  filter: blur(7px);
-  opacity: 0.45;
+  inset: -3px;
+  filter: blur(14px);
+  opacity: 0.55;
 }
 :root[data-theme="light"] .glow-ring::after {
-  opacity: 0.3;
+  opacity: 0.35;
 }
 .glow-youtube { --glow: linear-gradient(120deg, #c4453c, #e0625a, #c4453c); }
 .glow-instagram { --glow: linear-gradient(120deg, #feda75, #fa7e1e, #d62976, #962fbf, #feda75); }

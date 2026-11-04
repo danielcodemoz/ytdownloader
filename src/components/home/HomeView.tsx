@@ -76,7 +76,7 @@ export function HomeView({
           </p>
         </div>
 
-        <div className="glow-card relative rounded-2xl border border-border bg-surface p-2 shadow-[var(--shadow)]" data-site={glowSite}>
+        <div className="glow-card relative rounded-2xl border border-transparent bg-surface p-2 shadow-[var(--shadow)]" data-site={glowSite}>
           {GLOW_SITES.map((id) => (
             <span key={id} aria-hidden className={`glow-ring glow-${id}`} style={{ opacity: glowSite === id ? 1 : 0 }} />
           ))}
