@@ -18,6 +18,7 @@ interface HomeViewProps {
   onAudioOnlyChange: (audioOnly: boolean) => void;
   settings: AppSettings;
   onOptionsChange: (partial: Partial<AppSettings>) => void;
+  focusNonce?: number;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
@@ -34,6 +35,7 @@ export function HomeView({
   onAudioOnlyChange,
   settings,
   onOptionsChange,
+  focusNonce = 0,
   t,
 }: HomeViewProps) {
   const [showOptions, setShowOptions] = useState(false);
@@ -45,7 +47,7 @@ export function HomeView({
 
   useEffect(() => {
     boxRef.current?.focus();
-  }, []);
+  }, [focusNonce]);
 
   const pasteFromClipboard = async () => {
     try {

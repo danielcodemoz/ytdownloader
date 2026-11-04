@@ -1,6 +1,7 @@
 mod binaries;
 mod clipboard;
 mod commands;
+mod deep_link;
 mod downloader;
 mod errors;
 mod history;
@@ -31,9 +32,14 @@ pub fn run() {
     load_dev_env();
     notify::register_app_identity();
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             show_main_window(app);
+            // The deep-link feature already forwards a matching URL. Scan argv
+            // as well so a runtime-registered scheme is not dropped, and so a
+            // second Windows instance still delivers ytdownloader://add?url=.
+            deep_link::deliver_argv(app, &argv);
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -54,6 +60,7 @@ pub fn run() {
             if let Err(error) = hotkeys::apply(app.handle(), &settings) {
                 logging::log(app.handle(), "warn", &error);
             }
+            deep_link::install(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -106,6 +113,8 @@ pub fn run() {
             commands::get_download_stats,
             commands::ffmpeg_list_jobs,
             commands::ffmpeg_remove_job,
+            commands::peek_deep_link_results,
+            commands::ack_deep_link_results,
         ])
         .build(tauri::generate_context!())
         .expect("error while running ytDownloader")
@@ -184,7 +193,7 @@ fn setup_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
-fn show_main_window(app: &tauri::AppHandle) {
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();

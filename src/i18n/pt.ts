@@ -330,4 +330,12 @@ export const pt: typeof en = {
   startTool: "Iniciar",
   subtitleLanguageHint: "Códigos como pt, en, es",
   toolsSubtitle: "Edite ficheiros de vídeo e áudio locais com o FFmpeg. Os ficheiros nunca saem do seu computador.",
+  deepLinkTitle: "Link do navegador",
+  deepLinkAdded: "Adicionado à caixa. Nada é descarregado até premir Analisar.",
+  deepLinkTooLong: "Esse link é longo demais e não foi adicionado.",
+  deepLinkMissing: "O link do navegador não incluía o endereço da página.",
+  deepLinkNotHttp: "Só é possível adicionar links http e https.",
+  deepLinkBlocked: "Este site está bloqueado e o link não foi adicionado.",
+  deepLinkUnsupported: "Este link não é de um site suportado.",
+  deepLinkMalformed: "Não foi possível ler o link do navegador.",
 };

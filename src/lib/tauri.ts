@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { DeepLinkResult } from "./deepLink";
 import type {
   AnalyzeResult,
   AudioProbeResult,
@@ -115,6 +116,9 @@ export const api = {
   getDownloadStats: () => invokeCmd<DownloadStats>("get_download_stats"),
   appCheckUpdate: () => invokeCmd<AppUpdateInfo>("app_check_update"),
   appInstallUpdate: () => invokeCmd<void>("app_install_update"),
+  peekDeepLinkResults: () => invokeCmd<DeepLinkResult[]>("peek_deep_link_results"),
+  ackDeepLinkResults: (ids: number[]) =>
+    invokeCmd<void>("ack_deep_link_results", { ids }),
 };
 
 export function onProgress(
@@ -191,4 +195,12 @@ export function onAppUpdateProgress(
 
 export function onHotkeyQueued(handler: () => void): Promise<UnlistenFn> {
   return listen("downloads://queued", () => handler());
+}
+
+export function onDeepLink(
+  handler: (result: DeepLinkResult) => void,
+): Promise<UnlistenFn> {
+  return listen<DeepLinkResult>("deeplink://result", (event) => {
+    handler(event.payload);
+  });
 }

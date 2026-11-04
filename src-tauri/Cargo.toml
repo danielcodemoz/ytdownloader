@@ -1,6 +1,6 @@
 [package]
 name = "ytdownloader"
-version = "1.1.0"
+version = "1.2.0"
 description = "Lightweight desktop YouTube video downloader"
 authors = ["ytDownloader"]
 edition = "2021"
@@ -17,7 +17,9 @@ tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
-tauri-plugin-single-instance = "2"
+# Pinned below Rust 1.90. single-instance 2.5+ and deep-link 2.5+ need a newer toolchain.
+tauri-plugin-single-instance = { version = "=2.4.3", features = ["deep-link"] }
+tauri-plugin-deep-link = "=2.4.10"
 tauri-plugin-updater = "2"
 tauri-plugin-global-shortcut = "2"
 arboard = "3"

@@ -327,4 +327,12 @@ export const en = {
   startTool: "Start",
   subtitleLanguageHint: "Codes like en, pt, es",
   toolsSubtitle: "Edit local video and audio files with FFmpeg. Files never leave your computer.",
+  deepLinkTitle: "Link from the browser",
+  deepLinkAdded: "Added to the box. Nothing downloads until you press Analyze.",
+  deepLinkTooLong: "That link is too long and was not added.",
+  deepLinkMissing: "The browser link did not include a page address.",
+  deepLinkNotHttp: "Only http and https links can be added.",
+  deepLinkBlocked: "This site is blocked and the link was not added.",
+  deepLinkUnsupported: "This link is not from a supported site.",
+  deepLinkMalformed: "The browser link could not be read.",
 };

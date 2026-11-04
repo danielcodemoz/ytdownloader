@@ -20,13 +20,15 @@ import {
   onAppNotice,
   onAppUpdateProgress,
   onClipboardUrls,
+  onDeepLink,
   onHotkeyQueued,
   onProgress,
   onScheduleUpdated,
   onStatus,
   onWatchNotice,
 } from "./lib/tauri";
-import { detectSite } from "./lib/sites";
+import { deepLinkMessageKey, type DeepLinkResult } from "./lib/deepLink";
+import { detectSite, isSupportedUrl } from "./lib/sites";
 import {
   buildWatchVideosUrl,
   extractVideoId,
@@ -95,6 +97,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [draftSettings, setDraftSettings] = useState<AppSettings | null>(null);
   const [input, setInput] = useState("");
+  const [homeFocusNonce, setHomeFocusNonce] = useState(0);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [videos, setVideos] = useState<VideoItem[]>([]);
@@ -142,6 +145,9 @@ export default function App() {
     updatedThisSession: false,
   });
 
+  const seenDeepLinks = useRef(new Set<number>());
+  const queuedDeepLinks = useRef<DeepLinkResult[]>([]);
+  const settingsReady = useRef(false);
   const t = useCallback(
     (key: MessageKey, vars?: Record<string, string | number>) =>
       translate(settings?.language ?? "en", key, vars),
@@ -183,6 +189,38 @@ export default function App() {
   }, []);
   const recoverYtdlpRef = useRef(recoverYtdlpIfNeeded);
   recoverYtdlpRef.current = recoverYtdlpIfNeeded;
+  const languageRef = useRef(settings?.language ?? "en");
+  languageRef.current = settings?.language ?? "en";
+
+  const applyDeepLink = useCallback((result: DeepLinkResult) => {
+    if (seenDeepLinks.current.has(result.id)) return;
+    if (!settingsReady.current) {
+      queuedDeepLinks.current.push(result);
+      return;
+    }
+    seenDeepLinks.current.add(result.id);
+    setCurrentView("home");
+    setHomeFocusNonce((nonce) => nonce + 1);
+    const page = result.url?.trim();
+    if (result.accepted && page && isSupportedUrl(page)) {
+      setInput((current) => mergeClipboardUrls(current, [page]));
+      setError(null);
+      setAppNotice({
+        title: translate(languageRef.current, "deepLinkTitle"),
+        body: translate(languageRef.current, "deepLinkAdded"),
+      });
+      return;
+    }
+    setError(translate(languageRef.current, deepLinkMessageKey(result.reason)));
+  }, []);
+
+  useEffect(() => {
+    languageRef.current = settings?.language ?? "en";
+    if (!settings) return;
+    settingsReady.current = true;
+    const queued = queuedDeepLinks.current.splice(0);
+    queued.forEach((result) => applyDeepLink(result));
+  }, [settings, applyDeepLink]);
 
   useEffect(() => {
     let cancelled = false;
@@ -359,13 +397,42 @@ export default function App() {
         return;
       }
       unsubs.push(updateUnsub);
+      const pendingAcks = new Set<number>();
+      let ackTimer = 0;
+      const scheduleAck = (id: number) => {
+        pendingAcks.add(id);
+        window.clearTimeout(ackTimer);
+        ackTimer = window.setTimeout(() => {
+          const ids = [...pendingAcks];
+          pendingAcks.clear();
+          if (ids.length) void api.ackDeepLinkResults(ids).catch(() => undefined);
+        }, 50);
+      };
+      const deepLinkUnsub = await onDeepLink((result) => {
+        applyDeepLink(result);
+        scheduleAck(result.id);
+      });
+      if (disposed) {
+        deepLinkUnsub();
+        window.clearTimeout(ackTimer);
+        return;
+      }
+      unsubs.push(deepLinkUnsub);
+      const pending = await api.peekDeepLinkResults().catch(() => []);
+      if (!disposed) {
+        pending.forEach((result) => {
+          applyDeepLink(result);
+          scheduleAck(result.id);
+        });
+      }
+      unsubs.push(() => window.clearTimeout(ackTimer));
     };
     void setup();
     return () => {
       disposed = true;
       unsubs.forEach((fn) => fn());
     };
-  }, []);
+  }, [applyDeepLink]);
 
   async function analyze(rightsOk = false) {
     setError(null);
@@ -641,6 +708,7 @@ export default function App() {
             }}
             settings={settings}
             onOptionsChange={(partial) => void persistSettings({ ...settings, ...partial }, true)}
+            focusNonce={homeFocusNonce}
             t={t}
           />
         );
@@ -962,7 +1030,7 @@ export default function App() {
         queueCount={tasks.length}
         watchCount={watched.length}
         scheduleCount={schedules.filter((item) => item.status === "pending").length}
-        appVersion={versions?.appVersion ?? "1.1.0"}
+        appVersion={versions?.appVersion ?? "1.2.0"}
         theme={resolvedTheme(settings?.theme ?? "dark")}
         onToggleTheme={() => {
           if (!settings) return;

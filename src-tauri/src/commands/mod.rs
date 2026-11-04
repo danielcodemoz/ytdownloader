@@ -123,6 +123,21 @@ pub fn get_queue(state: State<'_, AppState>) -> Result<Vec<DownloadTask>, String
     Ok(state.manager.list())
 }
 
+/// Page links waiting in the paste box. Peek does not start a download.
+#[tauri::command]
+pub fn peek_deep_link_results(app: AppHandle) -> Vec<crate::deep_link::DeepLinkResult> {
+    app.try_state::<crate::deep_link::DeepLinkInbox>()
+        .map(|inbox| inbox.peek())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn ack_deep_link_results(app: AppHandle, ids: Vec<u64>) {
+    if let Some(inbox) = app.try_state::<crate::deep_link::DeepLinkInbox>() {
+        inbox.ack(&ids);
+    }
+}
+
 #[tauri::command]
 pub async fn choose_download_directory(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = oneshot::channel();
