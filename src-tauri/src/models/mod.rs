@@ -139,6 +139,18 @@ pub struct AppSettings {
     pub shortcut_download_audio: String,
     #[serde(default)]
     pub rights_notice_accepted: bool,
+    #[serde(default = "default_true")]
+    pub card_glow: bool,
+    #[serde(default = "default_glow_width")]
+    pub card_glow_width: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_glow_width() -> String {
+    "medium".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

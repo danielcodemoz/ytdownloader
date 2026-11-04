@@ -97,6 +97,26 @@ export function SettingsModal({
             <option value="system">{t("themeSystem")}</option>
           </Select>
         </Row>
+        <Row label={t("cardGlow")}>
+          <Switch
+            label={t("cardGlow")}
+            checked={settings.cardGlow ?? true}
+            onChange={(checked) => patch({ cardGlow: checked })}
+          />
+        </Row>
+        {(settings.cardGlow ?? true) && (
+          <Row label={t("cardGlowWidth")}>
+            <Select
+              label={t("cardGlowWidth")}
+              value={settings.cardGlowWidth ?? "medium"}
+              onChange={(value) => patch({ cardGlowWidth: value as AppSettings["cardGlowWidth"] })}
+            >
+              <option value="thin">{t("glowThin")}</option>
+              <option value="medium">{t("glowMedium")}</option>
+              <option value="thick">{t("glowThick")}</option>
+            </Select>
+          </Row>
+        )}
         <Row label={t("language")}>
           <Select
             label={t("language")}

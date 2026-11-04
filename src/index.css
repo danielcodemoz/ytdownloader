@@ -102,53 +102,63 @@ input:focus-visible {
   background: #c8c8ce;
 }
 
-/* Home paste card: platform-coloured border glow. The rings sit behind the
-   card (isolated stacking context) and extend past its edge, so only a thin
-   crisp line plus a soft blurred halo show around the margins. No CSS masks. */
-.glow-card {
+/* Home paste card glow: wrapper padding = ring width; the animated conic
+   gradient fills the wrapper and an opaque inner card covers everything but
+   the ring. The halo is a blurred copy behind, visible only outside. No masks. */
+@property --glow-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+.glow-wrap {
+  --gw: 1.75px;
+  position: relative;
   isolation: isolate;
+  border-radius: 1rem;
+  padding: var(--gw);
+  box-shadow: var(--shadow);
 }
-.glow-ring {
-  position: absolute;
-  inset: -1.5px;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: -1;
-  transition: opacity 600ms ease;
-}
-.glow-ring::before,
-.glow-ring::after {
-  content: "";
+.glow-wrap[data-width="thin"] { --gw: 1px; }
+.glow-wrap[data-width="thick"] { --gw: 3px; }
+.glow-layer {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--glow);
-  background-size: 200% 200%;
-  animation: glow-shimmer 8s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 600ms ease;
+  animation: glow-spin 6s linear infinite;
 }
-.glow-ring::before {
-  opacity: 0.95;
+.glow-line,
+.glow-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(from var(--glow-angle), var(--glow));
 }
-.glow-ring::after {
-  inset: -3px;
-  filter: blur(14px);
-  opacity: 0.55;
+.glow-line { opacity: var(--glow-line-o, 0.9); }
+.glow-halo {
+  inset: -2px;
+  filter: blur(12px);
+  opacity: var(--glow-halo-o, 0.35);
 }
-:root[data-theme="light"] .glow-ring::after {
-  opacity: 0.35;
+:root[data-theme="light"] .glow-wrap { --glow-line-o: 0.85; --glow-halo-o: 0.22; }
+.glow-inner {
+  position: relative;
+  z-index: 1;
+  border-radius: calc(1rem - var(--gw));
+  background-color: var(--surface);
 }
-.glow-youtube { --glow: linear-gradient(120deg, #c4453c, #e0625a, #c4453c); }
-.glow-instagram { --glow: linear-gradient(120deg, #feda75, #fa7e1e, #d62976, #962fbf, #feda75); }
-.glow-tiktok { --glow: linear-gradient(120deg, #25f4ee, #fe2c55, #25f4ee); }
-.glow-vimeo { --glow: linear-gradient(120deg, #1ab7ea, #7fd6f5, #1ab7ea); }
-.glow-x { --glow: linear-gradient(120deg, #9a9a9a, #e8e8e8, #9a9a9a); }
-:root[data-theme="light"] .glow-x { --glow: linear-gradient(120deg, #4a4f55, #9aa1a9, #4a4f55); }
-.glow-facebook { --glow: linear-gradient(120deg, #1877f2, #5b9cf5, #1877f2); }
-@keyframes glow-shimmer {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
+.glow-youtube { --glow: #7a1f19, #e0625a, #ff8a80, #c4453c, #7a1f19 60%, #c4453c 80%, #7a1f19; }
+.glow-instagram { --glow: #feda75, #fa7e1e, #d62976, #962fbf, #4f5bd5, #feda75; }
+.glow-tiktok { --glow: #25f4ee, #0d6e6b, #fe2c55, #6e1426, #25f4ee; }
+.glow-vimeo { --glow: #1ab7ea, #0c5a74, #7fd6f5, #0c5a74, #1ab7ea; }
+.glow-x { --glow: #5a5a5a, #e8e8e8, #5a5a5a, #a0a0a0, #5a5a5a; }
+:root[data-theme="light"] .glow-x { --glow: #9aa1a9, #2b2f34, #9aa1a9, #4a4f55, #9aa1a9; }
+.glow-facebook { --glow: #1877f2, #0b3d80, #5b9cf5, #0b3d80, #1877f2; }
+@keyframes glow-spin {
+  to { --glow-angle: 360deg; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .glow-ring { transition: none; }
-  .glow-ring::before, .glow-ring::after { animation: none; }
+  .glow-layer { transition: none; animation: none; }
 }

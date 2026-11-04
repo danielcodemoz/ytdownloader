@@ -303,6 +303,8 @@ pub(crate) mod tests {
             shortcut_download_video: "CommandOrControl+Shift+D".into(),
             shortcut_download_audio: "CommandOrControl+Shift+M".into(),
             rights_notice_accepted: false,
+        card_glow: true,
+        card_glow_width: "medium".into(),
         }
     }
 

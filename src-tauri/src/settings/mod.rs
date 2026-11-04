@@ -51,6 +51,8 @@ pub fn default_settings(app: &AppHandle) -> AppSettings {
         shortcut_download_video: "CommandOrControl+Shift+D".into(),
         shortcut_download_audio: "CommandOrControl+Shift+M".into(),
         rights_notice_accepted: false,
+        card_glow: true,
+        card_glow_width: "medium".into(),
     }
 }
 
@@ -126,4 +128,17 @@ pub fn archive_path(app: &AppHandle, format: &str, quality: &str) -> Result<Path
         _ => format!("download-archive-mp4-{tag}.txt"),
     };
     Ok(dir.join(name))
+}
+
+#[cfg(test)]
+mod glow_settings_tests {
+    use crate::models::AppSettings;
+
+    #[test]
+    fn old_settings_default_card_glow_on_medium() {
+        let json = r#"{"theme":"dark","language":"en","downloadDirectory":"D","parallelDownloads":2,"skipExisting":true,"createPlaylistFolder":true,"defaultFormat":"mp4","defaultQuality":"1080","embedMetadata":true,"embedThumbnail":false,"subtitles":"off","subtitleLanguage":"en","embedSubtitles":false,"authMode":"none","browser":"chrome","enableTechnicalLogs":false,"debugMode":false}"#;
+        let s: AppSettings = serde_json::from_str(json).unwrap();
+        assert!(s.card_glow);
+        assert_eq!(s.card_glow_width, "medium");
+    }
 }

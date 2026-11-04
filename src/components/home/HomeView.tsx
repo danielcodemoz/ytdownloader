@@ -41,6 +41,7 @@ export function HomeView({
   const sites = sitesInText(input);
   // Border glow follows the first detected platform; YouTube red by default.
   const glowSite: SiteId = sites[0] ?? "youtube";
+  const glowOn = settings.cardGlow ?? true;
 
   useEffect(() => {
     boxRef.current?.focus();
@@ -76,10 +77,19 @@ export function HomeView({
           </p>
         </div>
 
-        <div className="glow-card relative rounded-2xl border border-transparent bg-surface p-2 shadow-[var(--shadow)]" data-site={glowSite}>
-          {GLOW_SITES.map((id) => (
-            <span key={id} aria-hidden className={`glow-ring glow-${id}`} style={{ opacity: glowSite === id ? 1 : 0 }} />
-          ))}
+        <div
+          className={glowOn ? "glow-wrap" : "rounded-2xl border border-border shadow-[var(--shadow)]"}
+          data-site={glowSite}
+          data-width={settings.cardGlowWidth ?? "medium"}
+        >
+          {glowOn &&
+            GLOW_SITES.map((id) => (
+              <span key={id} aria-hidden className={`glow-layer glow-${id}`} style={{ opacity: glowSite === id ? 1 : 0 }}>
+                <span className="glow-halo" />
+                <span className="glow-line" />
+              </span>
+            ))}
+          <div className={glowOn ? "glow-inner p-2" : "rounded-2xl bg-surface p-2"}>
           <textarea
             ref={boxRef}
             value={input}
@@ -136,6 +146,7 @@ export function HomeView({
             >
               {analyzing ? t("analyzing") : t("analyze")}
             </button>
+          </div>
           </div>
         </div>
 

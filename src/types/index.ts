@@ -100,6 +100,8 @@ export interface DownloadTask {
   completedAt: string | null;
 }
 
+export type GlowWidth = "thin" | "medium" | "thick";
+
 export interface AppSettings {
   theme: ThemeOption;
   language: LanguageOption;
@@ -127,6 +129,8 @@ export interface AppSettings {
   shortcutDownloadVideo: string;
   shortcutDownloadAudio: string;
   rightsNoticeAccepted: boolean;
+  cardGlow: boolean;
+  cardGlowWidth: GlowWidth;
 }
 
 export interface BinaryVersions {
