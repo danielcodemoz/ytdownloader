@@ -13,7 +13,7 @@ ytDownloader bundles or depends on third-party software. This file is a starting
 - Project: https://ffmpeg.org/
 - License: LGPL or GPL, depending on the build
 - Role: Stream merging and optional audio extraction
-- Important: Do not assume a specific FFmpeg license. Gyan “full” builds are typically GPL. Essentials/shared builds may be LGPL. Include the license files that accompany the exact binaries you ship.
+- Shipped build: BtbN FFmpeg-Builds `ffmpeg-n8.1-latest-win64-gpl-shared-8.1` (https://github.com/BtbN/FFmpeg-Builds). It is **GPL-3.0** (includes libx264, libmp3lame, libvpx, libvorbis, which the Tools use). The DLLs ship next to ffmpeg.exe/ffprobe.exe with `FFMPEG-LICENSE.txt`; corresponding source: https://github.com/FFmpeg/FFmpeg and the build scripts at the BtbN repo.
 
 ## Tauri
 
