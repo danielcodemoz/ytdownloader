@@ -392,6 +392,21 @@ pub async fn export_link_list(app: AppHandle, urls: Vec<String>) -> Result<Optio
 
 #[tauri::command]
 pub fn open_file(app: AppHandle, path: String) -> Result<(), String> {
+    let file = PathBuf::from(&path);
+    if !file.is_file() {
+        // Saved name differs from what we recorded: open the folder instead.
+        let mut dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        while !dir.as_os_str().is_empty() && !dir.is_dir() {
+            dir = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+        }
+        if dir.as_os_str().is_empty() {
+            return Err(format!("File not found: {path}"));
+        }
+        return app
+            .opener()
+            .open_path(dir.to_string_lossy().to_string(), None::<&str>)
+            .map_err(|e| e.to_string());
+    }
     app.opener()
         .open_path(path, None::<&str>)
         .map_err(|e| e.to_string())
