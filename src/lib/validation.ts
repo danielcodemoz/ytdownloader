@@ -1,3 +1,5 @@
+import { isBlockedUrl, isSupportedUrl } from "./sites";
+
 export const YOUTUBE_HOSTS = new Set([
   "youtube.com",
   "www.youtube.com",
@@ -172,11 +174,18 @@ function classifyToken(
 ) {
   if (!token) return;
   if (looksLikeUrl(token)) {
-    if (!isYouTubeUrl(token)) {
+    if (isBlockedUrl(token) || !isSupportedUrl(token)) {
       if (!seen.has(token)) {
         seen.add(token);
         invalid.push(token);
       }
+      return;
+    }
+    if (!isYouTubeUrl(token)) {
+      const key = token.trim();
+      if (seen.has(key)) return;
+      seen.add(key);
+      urls.push(key);
       return;
     }
     const canonical = playlistWatchUrl(token) || token;
@@ -275,8 +284,8 @@ export function mergeClipboardUrls(current: string, incoming: string[]): string 
   const next = [...lines];
   for (const url of incoming) {
     const cleaned = url.trim();
-    if (!cleaned || !isYouTubeUrl(cleaned)) continue;
-    const key = normalizeUrlKey(cleaned);
+    if (!cleaned || !isSupportedUrl(cleaned)) continue;
+    const key = isYouTubeUrl(cleaned) ? normalizeUrlKey(cleaned) : cleaned;
     if (keys.has(key)) continue;
     keys.add(key);
     next.push(cleaned);

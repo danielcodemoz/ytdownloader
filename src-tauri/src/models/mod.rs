@@ -121,6 +121,36 @@ pub struct AppSettings {
     pub browser: String,
     pub enable_technical_logs: bool,
     pub debug_mode: bool,
+    #[serde(default)]
+    pub audio_only_format: String,
+    #[serde(default)]
+    pub write_auto_subtitles: bool,
+    #[serde(default)]
+    pub embed_chapters: bool,
+    #[serde(default)]
+    pub sponsorblock_remove: Vec<String>,
+    #[serde(default)]
+    pub sponsorblock_mark: Vec<String>,
+    #[serde(default)]
+    pub global_shortcuts_enabled: bool,
+    #[serde(default)]
+    pub shortcut_download_video: String,
+    #[serde(default)]
+    pub shortcut_download_audio: String,
+    #[serde(default)]
+    pub rights_notice_accepted: bool,
+    #[serde(default = "default_true")]
+    pub card_glow: bool,
+    #[serde(default = "default_glow_width")]
+    pub card_glow_width: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_glow_width() -> String {
+    "medium".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

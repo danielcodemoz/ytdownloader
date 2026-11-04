@@ -49,6 +49,68 @@ pub fn quality_filename_tag(quality: &str) -> String {
     }
 }
 
+fn is_emoji_or_symbol(c: char) -> bool {
+    let u = c as u32;
+    matches!(u,
+        0x1F000..=0x1FAFF   // emoji, pictographs, flags, symbols
+        | 0x2600..=0x27BF   // misc symbols, dingbats
+        | 0x2B00..=0x2BFF   // arrows/stars
+        | 0xFE00..=0xFE0F   // variation selectors
+        | 0xE0000..=0xE007F // tag characters
+        | 0x200D            // zero width joiner
+        | 0x20E3            // keycap
+    )
+}
+
+fn is_bidi_or_invisible(c: char) -> bool {
+    matches!(c as u32,
+        0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2069 | 0xFEFF | 0x061C | 0x00AD
+    )
+}
+
+/// Turn a video title into a safe Windows file name stem. Removes bidi
+/// controls, emoji, control and forbidden characters, collapses spaces and
+/// caps length. Returns `<site>-<id>` when nothing useful is left.
+pub fn safe_media_basename(title: &str, site: &str, id: &str) -> String {
+    let forbidden = ['/', '\\', ':', '*', '?', '"', '<', '>', '|', '%', '#'];
+    let mut out = String::new();
+    let mut last_space = true;
+    for c in title.chars() {
+        if is_bidi_or_invisible(c) || is_emoji_or_symbol(c) {
+            continue;
+        }
+        let c = if c.is_control() || forbidden.contains(&c) || c.is_whitespace() { ' ' } else { c };
+        if c == ' ' {
+            if !last_space { out.push(' '); }
+            last_space = true;
+        } else {
+            out.push(c);
+            last_space = false;
+        }
+    }
+    let mut out: String = out.chars().take(120).collect();
+    out = out.trim_matches(|c: char| c == ' ' || c == '.' || c == '-' || c == '_').to_string();
+    let meaningful = out.chars().any(|c| c.is_alphanumeric());
+    if !meaningful {
+        let site = site.trim().to_lowercase().replace(' ', "-");
+        let site = if site.is_empty() { "video".to_string() } else { site };
+        let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+        return if id.is_empty() { site } else { format!("{site}-{id}") };
+    }
+    const RESERVED: [&str; 22] = ["CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"];
+    if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(&out)) {
+        out.push('_');
+    }
+    out
+}
+
+fn task_basename(task: &DownloadTask) -> String {
+    let site = crate::sites::detect_site(&task.url)
+        .map(|s| s.label().to_string())
+        .unwrap_or_else(|| "video".into());
+    safe_media_basename(&task.title, &site, &task.video_id)
+}
+
 pub fn build_output_path(settings: &AppSettings, task: &DownloadTask) -> String {
     let dir = expected_output_dir(settings, task)
         .to_string_lossy()
@@ -56,12 +118,14 @@ pub fn build_output_path(settings: &AppSettings, task: &DownloadTask) -> String 
         .trim_end_matches('/')
         .to_string();
     let tag = quality_filename_tag(&task.quality);
+    // Literal text in a yt-dlp template: `%` is already stripped by the sanitizer.
+    let name = task_basename(task);
     if task.playlist_id.is_some() {
         if let Some(index) = task.playlist_index.filter(|value| *value > 0) {
-            return format!("{dir}/{index:02} - %(title)s [%(id)s] [{tag}].%(ext)s");
+            return format!("{dir}/{index:02} - {name} [%(id)s] [{tag}].%(ext)s");
         }
     }
-    format!("{dir}/%(title)s [%(id)s] [{tag}].%(ext)s")
+    format!("{dir}/{name} [%(id)s] [{tag}].%(ext)s")
 }
 
 pub fn is_intermediate_media_path(path: &str) -> bool {
@@ -104,7 +168,7 @@ pub fn find_downloaded_file(settings: &AppSettings, task: &DownloadTask) -> Opti
         }
     }
     let dir = expected_output_dir(settings, task);
-    let ext = if task.format == "mp3" { "mp3" } else { "mp4" };
+    let exts: &[&str] = if task.format == "mp3" { &["mp3", "m4a"] } else { &["mp4"] };
     let id = task.video_id.to_lowercase();
     let mut best: Option<(SystemTime, PathBuf)> = None;
     let entries = std::fs::read_dir(&dir).ok()?;
@@ -114,7 +178,8 @@ pub fn find_downloaded_file(settings: &AppSettings, task: &DownloadTask) -> Opti
             Some(name) => name.to_string(),
             None => continue,
         };
-        if !name.to_lowercase().ends_with(&format!(".{ext}")) {
+        let lower_name = name.to_lowercase();
+        if !exts.iter().any(|ext| lower_name.ends_with(&format!(".{ext}"))) {
             continue;
         }
         if is_intermediate_media_path(&path.to_string_lossy()) {
@@ -206,11 +271,11 @@ pub fn quality_fallback_warning(language: &str, requested: &str, width: u32, hei
 
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::models::{AppSettings, DownloadStatus, DownloadTask};
 
-    fn settings(create_folder: bool) -> AppSettings {
+    pub(crate) fn settings(create_folder: bool) -> AppSettings {
         AppSettings {
             theme: "dark".into(),
             language: "en".into(),
@@ -229,10 +294,21 @@ mod tests {
             browser: "chrome".into(),
             enable_technical_logs: false,
             debug_mode: false,
+            audio_only_format: "mp3".into(),
+            write_auto_subtitles: false,
+            embed_chapters: false,
+            sponsorblock_remove: vec![],
+            sponsorblock_mark: vec![],
+            global_shortcuts_enabled: false,
+            shortcut_download_video: "CommandOrControl+Shift+D".into(),
+            shortcut_download_audio: "CommandOrControl+Shift+M".into(),
+            rights_notice_accepted: false,
+        card_glow: true,
+        card_glow_width: "medium".into(),
         }
     }
 
-    fn task(title: Option<&str>, index: Option<i64>) -> DownloadTask {
+    pub(crate) fn task(title: Option<&str>, index: Option<i64>) -> DownloadTask {
         DownloadTask {
             id: "t1".into(),
             video_id: "abc".into(),
@@ -274,11 +350,11 @@ mod tests {
         let path = build_output_path(&settings(true), &task(Some("Ketha Son 2"), Some(1)));
         assert_eq!(
             path,
-            "C:/Users/User/Downloads/Ketha Son 2/01 - %(title)s [%(id)s] [1080p].%(ext)s"
+            "C:/Users/User/Downloads/Ketha Son 2/01 - Video [%(id)s] [1080p].%(ext)s"
         );
         let na = build_output_path(&settings(true), &task(Some("NA"), Some(1)));
         assert!(!na.contains("/NA/"));
-        assert!(na.ends_with("01 - %(title)s [%(id)s] [1080p].%(ext)s"));
+        assert!(na.ends_with("01 - Video [%(id)s] [1080p].%(ext)s"));
     }
 
     #[test]
@@ -288,7 +364,7 @@ mod tests {
         let mut item = task(Some("Ketha Son 2"), Some(1));
         item.quality = "720".into();
         let path = build_output_path(&settings(true), &item);
-        assert!(path.ends_with("01 - %(title)s [%(id)s] [720p].%(ext)s"));
+        assert!(path.ends_with("01 - Video [%(id)s] [720p].%(ext)s"));
     }
 
     #[test]
@@ -327,4 +403,39 @@ mod tests {
         assert_eq!(quality_mismatch_tag("720", 360), "720p→360p");
     }
 
+
+    #[test]
+    fn sanitizer_arabic_and_emoji_title() {
+        let title = "\u{202B}مرحبا بالعالم 🔥🔥\u{202C} - ✨ 😍";
+        let out = safe_media_basename(title, "X", "2096946028205490176");
+        assert_eq!(out, "مرحبا بالعالم");
+        assert!(!out.chars().any(|c| (c as u32) >= 0x1F000));
+    }
+
+    #[test]
+    fn sanitizer_only_emoji_or_empty_falls_back() {
+        assert_eq!(safe_media_basename("   -   🔥 \u{200F}", "X", "2096946028205490176"), "x-2096946028205490176");
+        assert_eq!(safe_media_basename("", "TikTok", "123"), "tiktok-123");
+        assert_eq!(safe_media_basename("", "", ""), "video");
+    }
+
+    #[test]
+    fn sanitizer_forbidden_chars_and_length() {
+        assert_eq!(safe_media_basename("a<b>c:d\"e/f\\g|h?i*j%k", "X", "1"), "a b c d e f g h i j k");
+        assert_eq!(safe_media_basename("  Hello   World.  ", "X", "1"), "Hello World");
+        assert_eq!(safe_media_basename("CON", "X", "1"), "CON_");
+        assert_eq!(safe_media_basename(&"a".repeat(500), "X", "1").chars().count(), 120);
+    }
+
+    #[test]
+    fn x_task_output_path_is_clean() {
+        let mut item = task(None, None);
+        item.playlist_id = None;
+        item.url = "https://x.com/user/status/2096946028205490176".into();
+        item.video_id = "2096946028205490176".into();
+        item.quality = "720".into();
+        item.title = "\u{202B}🔥🔥\u{202C}  -  😍".into();
+        let path = build_output_path(&settings(false), &item);
+        assert!(path.ends_with("/x-2096946028205490176 [%(id)s] [720p].%(ext)s"), "{path}");
+    }
 }

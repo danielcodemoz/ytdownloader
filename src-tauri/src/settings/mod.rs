@@ -42,6 +42,17 @@ pub fn default_settings(app: &AppHandle) -> AppSettings {
         browser: "chrome".into(),
         enable_technical_logs: false,
         debug_mode: false,
+        audio_only_format: "mp3".into(),
+        write_auto_subtitles: false,
+        embed_chapters: true,
+        sponsorblock_remove: vec![],
+        sponsorblock_mark: vec![],
+        global_shortcuts_enabled: false,
+        shortcut_download_video: "CommandOrControl+Shift+D".into(),
+        shortcut_download_audio: "CommandOrControl+Shift+M".into(),
+        rights_notice_accepted: false,
+        card_glow: true,
+        card_glow_width: "medium".into(),
     }
 }
 
@@ -65,7 +76,21 @@ pub fn load_settings(app: &AppHandle) -> AppSettings {
     if settings.download_directory.trim().is_empty() {
         settings.download_directory = default_download_dir(app);
     }
+    normalize_new_fields(&mut settings);
     settings
+}
+
+/// Settings saved by v1.0 lack the v1.1 fields; give them sane values.
+pub fn normalize_new_fields(settings: &mut AppSettings) {
+    if settings.audio_only_format != "mp3" && settings.audio_only_format != "m4a" {
+        settings.audio_only_format = "mp3".into();
+    }
+    if settings.shortcut_download_video.trim().is_empty() {
+        settings.shortcut_download_video = "CommandOrControl+Shift+D".into();
+    }
+    if settings.shortcut_download_audio.trim().is_empty() {
+        settings.shortcut_download_audio = "CommandOrControl+Shift+M".into();
+    }
 }
 
 pub fn save_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), AppError> {
@@ -103,4 +128,17 @@ pub fn archive_path(app: &AppHandle, format: &str, quality: &str) -> Result<Path
         _ => format!("download-archive-mp4-{tag}.txt"),
     };
     Ok(dir.join(name))
+}
+
+#[cfg(test)]
+mod glow_settings_tests {
+    use crate::models::AppSettings;
+
+    #[test]
+    fn old_settings_default_card_glow_on_medium() {
+        let json = r#"{"theme":"dark","language":"en","downloadDirectory":"D","parallelDownloads":2,"skipExisting":true,"createPlaylistFolder":true,"defaultFormat":"mp4","defaultQuality":"1080","embedMetadata":true,"embedThumbnail":false,"subtitles":"off","subtitleLanguage":"en","embedSubtitles":false,"authMode":"none","browser":"chrome","enableTechnicalLogs":false,"debugMode":false}"#;
+        let s: AppSettings = serde_json::from_str(json).unwrap();
+        assert!(s.card_glow);
+        assert_eq!(s.card_glow_width, "medium");
+    }
 }

@@ -29,6 +29,8 @@ impl YtDlpRunner {
     pub fn common_args(&self, settings: &AppSettings) -> Vec<String> {
         let mut args = vec![
             "--ignore-config".into(),
+            "--encoding".into(),
+            "utf-8".into(),
             "--no-color".into(),
             "--newline".into(),
             "--progress".into(),
@@ -151,6 +153,8 @@ impl YtDlpRunner {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("PYTHONUNBUFFERED", "1")
+            .env("PYTHONIOENCODING", "utf-8")
+            .env("PYTHONUTF8", "1")
             .kill_on_drop(true);
         #[cfg(windows)]
         {
@@ -178,6 +182,8 @@ impl YtDlpRunner {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("PYTHONUNBUFFERED", "1")
+            .env("PYTHONIOENCODING", "utf-8")
+            .env("PYTHONUTF8", "1")
             .kill_on_drop(true);
         #[cfg(windows)]
         {

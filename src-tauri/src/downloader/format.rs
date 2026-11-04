@@ -10,22 +10,42 @@ use crate::errors::AppError;
 /// stream is not replaced by 720p30 H.264.
 const MP4_TIEBREAK_SORT: &str = "fps,hdr:12,vcodec:h264,acodec:aac";
 
+#[allow(dead_code)]
 pub fn build_format_selector(
     format: &str,
     quality: &str,
     audio_language: Option<&str>,
 ) -> Result<Vec<String>, AppError> {
+    build_format_selector_with_audio(format, quality, audio_language, "mp3")
+}
+
+/// `format == "mp3"` is the app's "audio only" mode; `audio_codec` picks the
+/// final file type (MP3 or M4A).
+pub fn build_format_selector_with_audio(
+    format: &str,
+    quality: &str,
+    audio_language: Option<&str>,
+    audio_codec: &str,
+) -> Result<Vec<String>, AppError> {
     let audio = audio_candidates(audio_language);
     match format {
-        "mp3" => Ok(vec![
-            "-f".into(),
-            format!("{}/b", audio.join("/")),
-            "-x".into(),
-            "--audio-format".into(),
-            "mp3".into(),
-            "--audio-quality".into(),
-            "0".into(),
-        ]),
+        "mp3" => {
+            let codec = if audio_codec == "m4a" { "m4a" } else { "mp3" };
+            let selector = if codec == "m4a" {
+                format!("ba[ext=m4a]/{}/b", audio.join("/"))
+            } else {
+                format!("{}/b", audio.join("/"))
+            };
+            Ok(vec![
+                "-f".into(),
+                selector,
+                "-x".into(),
+                "--audio-format".into(),
+                codec.into(),
+                "--audio-quality".into(),
+                "0".into(),
+            ])
+        }
         "mp4" => {
             let capped = match quality {
                 "best" => None,
@@ -143,6 +163,15 @@ pub fn youtube_compat_args() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_only_can_be_m4a() {
+        let args = build_format_selector_with_audio("mp3", "best", None, "m4a").unwrap();
+        assert!(args.contains(&"m4a".to_string()));
+        assert!(args[1].starts_with("ba[ext=m4a]"));
+        let args = build_format_selector_with_audio("mp3", "best", None, "weird").unwrap();
+        assert!(args.contains(&"mp3".to_string()));
+    }
 
     fn selector(args: &[String]) -> &str {
         let index = args.iter().position(|arg| arg == "-f").unwrap();

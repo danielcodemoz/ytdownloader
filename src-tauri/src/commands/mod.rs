@@ -15,6 +15,7 @@ use crate::errors::AppError;
 use crate::history;
 use crate::logging::LogStore;
 use crate::media::ffmpeg::{ffmpeg_status, ffprobe_status, ytdlp_status};
+use crate::media::tools::{FFmpegJob, MediaInfo, ToolRequest};
 use crate::models::{
     AnalyzeResult, AppSettings, AudioProbeResult, BinaryVersions, CreateScheduleRequest,
     DiagnosticsInfo, DownloadTask, HistoryItem, LogEntry, ScheduledDownload, StartDownloadsRequest,
@@ -22,10 +23,12 @@ use crate::models::{
 };
 use crate::schedule;
 use crate::settings;
+use crate::tools_manager::ToolsManager;
 use crate::watch;
 
 pub struct AppState {
     pub manager: Arc<DownloadManager>,
+    pub tools: Arc<ToolsManager>,
 }
 
 fn err(error: AppError) -> String {
@@ -147,8 +150,11 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    let mut settings = settings;
+    settings::normalize_new_fields(&mut settings);
     settings::save_settings(&app, &settings).map_err(err)?;
     state.manager.set_parallel(settings.parallel_downloads);
+    crate::hotkeys::apply(&app, &settings)?;
     Ok(settings)
 }
 
@@ -386,6 +392,21 @@ pub async fn export_link_list(app: AppHandle, urls: Vec<String>) -> Result<Optio
 
 #[tauri::command]
 pub fn open_file(app: AppHandle, path: String) -> Result<(), String> {
+    let file = PathBuf::from(&path);
+    if !file.is_file() {
+        // Saved name differs from what we recorded: open the folder instead.
+        let mut dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
+        while !dir.as_os_str().is_empty() && !dir.is_dir() {
+            dir = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+        }
+        if dir.as_os_str().is_empty() {
+            return Err(format!("File not found: {path}"));
+        }
+        return app
+            .opener()
+            .open_path(dir.to_string_lossy().to_string(), None::<&str>)
+            .map_err(|e| e.to_string());
+    }
     app.opener()
         .open_path(path, None::<&str>)
         .map_err(|e| e.to_string())
@@ -460,4 +481,259 @@ fn atomic_replace(dest: &Path, bytes: &[u8]) -> Result<(), AppError> {
             Err(error.into())
         }
     }
+}
+
+#[tauri::command]
+pub async fn ffmpeg_get_media_info(app: AppHandle, path: String) -> Result<MediaInfo, String> {
+    crate::media::tools::get_media_info(&app, &path)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn tools_start_job(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ToolRequest,
+) -> Result<FFmpegJob, String> {
+    state.tools.start(app, request).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn tools_cancel_job(state: State<'_, AppState>, job_id: String) -> Result<(), String> {
+    state.tools.cancel(&job_id).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ffmpeg_list_jobs(state: State<'_, AppState>) -> Result<Vec<FFmpegJob>, String> {
+    Ok(state.tools.list_jobs().await)
+}
+
+#[tauri::command]
+pub async fn ffmpeg_remove_job(state: State<'_, AppState>, job_id: String) -> Result<(), String> {
+    state.tools.remove_job(&job_id).await;
+    Ok(())
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct DialogFilter {
+    pub name: String,
+    pub extensions: Vec<String>,
+}
+
+fn file_path_string(path: FilePath) -> String {
+    match path {
+        FilePath::Path(path) => path.to_string_lossy().into_owned(),
+        FilePath::Url(url) => url.to_string(),
+    }
+}
+
+#[tauri::command]
+pub async fn choose_file(
+    app: AppHandle,
+    title: String,
+    filters: Option<Vec<DialogFilter>>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = oneshot::channel();
+    let mut dialog = app.dialog().file().set_title(title);
+    for filter in filters.unwrap_or_default() {
+        let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
+        dialog = dialog.add_filter(filter.name, &exts);
+    }
+    dialog.pick_file(move |file| {
+        let _ = tx.send(file);
+    });
+    let picked = rx.await.unwrap_or(None).map(file_path_string);
+    if let Some(path) = picked.as_ref() {
+        allow_preview(&app, path);
+    }
+    Ok(picked)
+}
+
+/// Let the webview preview exactly this user-picked file (asset protocol);
+/// the static scope in tauri.conf.json is empty.
+fn allow_preview(app: &AppHandle, path: &str) {
+    let file = PathBuf::from(path);
+    if file.is_file() {
+        let _ = app.asset_protocol_scope().allow_file(&file);
+    }
+}
+
+#[tauri::command]
+pub async fn choose_files(
+    app: AppHandle,
+    title: String,
+    filters: Option<Vec<DialogFilter>>,
+) -> Result<Vec<String>, String> {
+    let (tx, rx) = oneshot::channel();
+    let mut dialog = app.dialog().file().set_title(title);
+    for filter in filters.unwrap_or_default() {
+        let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
+        dialog = dialog.add_filter(filter.name, &exts);
+    }
+    dialog.pick_files(move |files| {
+        let _ = tx.send(files);
+    });
+    let picked: Vec<String> = rx
+        .await
+        .unwrap_or(None)
+        .unwrap_or_default()
+        .into_iter()
+        .map(file_path_string)
+        .collect();
+    for path in &picked {
+        allow_preview(&app, path);
+    }
+    Ok(picked)
+}
+
+#[tauri::command]
+pub async fn save_file(
+    app: AppHandle,
+    title: String,
+    default_path: Option<String>,
+    filters: Option<Vec<DialogFilter>>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = oneshot::channel();
+    let mut dialog = app.dialog().file().set_title(title);
+    if let Some(default_path) = default_path.filter(|p| !p.trim().is_empty()) {
+        let path = PathBuf::from(default_path);
+        if let Some(dir) = path.parent().filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            dialog = dialog.set_file_name(name);
+        }
+    }
+    for filter in filters.unwrap_or_default() {
+        let exts: Vec<&str> = filter.extensions.iter().map(String::as_str).collect();
+        dialog = dialog.add_filter(filter.name, &exts);
+    }
+    dialog.save_file(move |file| {
+        let _ = tx.send(file);
+    });
+    Ok(rx.await.unwrap_or(None).map(file_path_string))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub available: bool,
+    pub current: String,
+    pub version: Option<String>,
+    pub notes: Option<String>,
+    pub date: Option<String>,
+}
+
+fn updater_configured(app: &AppHandle) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|cfg| cfg.get("pubkey"))
+        .and_then(|key| key.as_str())
+        .map(|key| !key.trim().is_empty() && !key.contains("PLACEHOLDER"))
+        .unwrap_or(false)
+}
+
+const UPDATE_UNREACHABLE: &str =
+    "Could not check for updates right now. Check your connection and try again later.";
+
+#[tauri::command]
+pub async fn app_check_update(app: AppHandle) -> Result<AppUpdateInfo, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = app.package_info().version.to_string();
+    if !updater_configured(&app) {
+        return Err("Automatic updates are not set up in this build yet.".into());
+    }
+    let updater = app.updater().map_err(|_| UPDATE_UNREACHABLE.to_string())?;
+    match updater.check().await {
+        Ok(Some(update)) => Ok(AppUpdateInfo {
+            available: true,
+            current,
+            version: Some(update.version.clone()),
+            notes: update.body.clone(),
+            date: update.date.map(|d| d.to_string()),
+        }),
+        Ok(None) => Ok(AppUpdateInfo {
+            available: false,
+            current,
+            version: None,
+            notes: None,
+            date: None,
+        }),
+        Err(error) => {
+            crate::logging::log(&app, "warn", &format!("update check failed: {error}"));
+            Err(UPDATE_UNREACHABLE.into())
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProgress {
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+#[tauri::command]
+pub async fn app_install_update(app: AppHandle) -> Result<(), String> {
+    use tauri::Emitter;
+    use tauri_plugin_updater::UpdaterExt;
+    if !updater_configured(&app) {
+        return Err("Automatic updates are not set up in this build yet.".into());
+    }
+    let updater = app.updater().map_err(|_| UPDATE_UNREACHABLE.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|_| UPDATE_UNREACHABLE.to_string())?
+        .ok_or_else(|| "You already have the latest version.".to_string())?;
+    let mut downloaded: u64 = 0;
+    let handle = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                let _ = handle.emit("app-update://progress", UpdateProgress { downloaded, total });
+            },
+            || {},
+        )
+        .await
+        .map_err(|error| {
+            crate::logging::log(&app, "error", &format!("update install failed: {error}"));
+            "The update could not be installed. Download it from youtubedownloader.danielpro.dev instead.".to_string()
+        })?;
+    app.restart();
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadStats {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// Completed downloads that are still on disk, and how much space they use.
+#[tauri::command]
+pub fn get_download_stats(app: AppHandle) -> Result<DownloadStats, String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut stats = DownloadStats { files: 0, bytes: 0 };
+    for item in history::load_history(&app) {
+        if item.status != crate::models::DownloadStatus::Completed {
+            continue;
+        }
+        let Some(path) = item.file_path else { continue };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.is_file() {
+                stats.files += 1;
+                stats.bytes += meta.len();
+            }
+        }
+    }
+    Ok(stats)
 }

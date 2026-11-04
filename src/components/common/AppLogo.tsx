@@ -3,7 +3,7 @@ import { Download } from "lucide-react";
 export function AppLogo({ size = 28 }: { size?: number }) {
   return (
     <div
-      className="flex items-center justify-center bg-accent text-white"
+      className="flex items-center justify-center rounded-md bg-gradient-to-br from-accent-hover to-accent text-white"
       style={{ width: size, height: size }}
       aria-hidden
     >

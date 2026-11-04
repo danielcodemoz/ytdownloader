@@ -100,6 +100,8 @@ export interface DownloadTask {
   completedAt: string | null;
 }
 
+export type GlowWidth = "thin" | "medium" | "thick";
+
 export interface AppSettings {
   theme: ThemeOption;
   language: LanguageOption;
@@ -118,6 +120,17 @@ export interface AppSettings {
   browser: BrowserChoice;
   enableTechnicalLogs: boolean;
   debugMode: boolean;
+  audioOnlyFormat: string;
+  writeAutoSubtitles: boolean;
+  embedChapters: boolean;
+  sponsorblockRemove: string[];
+  sponsorblockMark: string[];
+  globalShortcutsEnabled: boolean;
+  shortcutDownloadVideo: string;
+  shortcutDownloadAudio: string;
+  rightsNoticeAccepted: boolean;
+  cardGlow: boolean;
+  cardGlowWidth: GlowWidth;
 }
 
 export interface BinaryVersions {
@@ -242,4 +255,75 @@ export interface YtdlpUpdateInfo {
   latest: string | null;
   updateAvailable: boolean;
   releaseUrl: string | null;
+}
+
+export type ToolId =
+  | "trim"
+  | "compress"
+  | "convertVideo"
+  | "gif"
+  | "extractAudio"
+  | "convertAudio"
+  | "resize"
+  | "removeAudio";
+
+export interface FFmpegJob {
+  id: string;
+  tool: ToolId;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+  progress: number;
+  inputPath: string;
+  outputPath: string | null;
+  error: string | null;
+  startedAt: string;
+}
+
+export interface ToolOptions {
+  start?: number | null;
+  end?: number | null;
+  duration?: number | null;
+  fastCopy?: boolean;
+  targetSizeMb?: number | null;
+  quality?: string | null;
+  fps?: number | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+export interface ToolRequest {
+  tool: ToolId;
+  inputPath: string;
+  /** Empty: save next to the input with a new name. */
+  outputPath: string;
+  format: string;
+  options: ToolOptions;
+}
+
+export interface MediaInfo {
+  duration: number | null;
+  width: number | null;
+  height: number | null;
+  codec: string | null;
+  audioCodec: string | null;
+  fps: string | null;
+  sampleRate: string | null;
+  channels: number | null;
+  bitrate: string | null;
+  format: string | null;
+  size: number | null;
+  hasVideo: boolean;
+  hasAudio: boolean;
+}
+
+export interface DownloadStats {
+  files: number;
+  bytes: number;
+}
+
+export interface AppUpdateInfo {
+  available: boolean;
+  current: string;
+  version: string | null;
+  notes: string | null;
+  date: string | null;
 }

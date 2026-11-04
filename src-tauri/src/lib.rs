@@ -4,6 +4,7 @@ mod commands;
 mod downloader;
 mod errors;
 mod history;
+mod hotkeys;
 mod logging;
 mod media;
 mod models;
@@ -11,6 +12,8 @@ mod notify;
 mod pdf;
 mod schedule;
 mod settings;
+mod sites;
+mod tools_manager;
 mod url_safety;
 mod watch;
 
@@ -34,17 +37,23 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             app.manage(LogStore::new());
             let settings = settings::load_settings(app.handle());
             let manager =
                 downloader::queue::DownloadManager::new(app.handle().clone(), settings.parallel_downloads);
+            let tools = Arc::new(tools_manager::ToolsManager::new());
             watch::spawn_watch_loop(app.handle().clone(), manager.clone());
             schedule::spawn_schedule_loop(app.handle().clone(), manager.clone());
             clipboard::spawn_clipboard_watcher(app.handle().clone());
-            app.manage(AppState { manager });
+            app.manage(AppState { manager, tools });
             let _ = settings::app_temp_dir(app.handle());
             setup_tray(app.handle())?;
+            if let Err(error) = hotkeys::apply(app.handle(), &settings) {
+                logging::log(app.handle(), "warn", &error);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -86,6 +95,17 @@ pub fn run() {
             commands::open_folder,
             commands::open_app_data_folder,
             commands::get_logs,
+            commands::ffmpeg_get_media_info,
+            commands::tools_start_job,
+            commands::tools_cancel_job,
+            commands::choose_file,
+            commands::choose_files,
+            commands::save_file,
+            commands::app_check_update,
+            commands::app_install_update,
+            commands::get_download_stats,
+            commands::ffmpeg_list_jobs,
+            commands::ffmpeg_remove_job,
         ])
         .build(tauri::generate_context!())
         .expect("error while running ytDownloader")

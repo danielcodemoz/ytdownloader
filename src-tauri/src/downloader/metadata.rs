@@ -34,9 +34,22 @@ impl MetadataService {
         let mut generated_indexes: std::collections::HashMap<String, i64> =
             std::collections::HashMap::new();
         let mut seen_playlists = std::collections::HashSet::new();
+        let mut other_urls: Vec<String> = Vec::new();
         for url in urls {
-            if !is_allowed_youtube_url(&url) {
+            if crate::sites::is_blocked_url(&url) {
+                warnings.push(BLOCKED_SITE_MESSAGE.into());
                 invalid_urls.push(url);
+                continue;
+            }
+            if !is_allowed_youtube_url(&url) {
+                if crate::sites::is_supported_url(&url) {
+                    let trimmed = url.trim().to_string();
+                    if !other_urls.contains(&trimmed) {
+                        other_urls.push(trimmed);
+                    }
+                } else {
+                    invalid_urls.push(url);
+                }
                 continue;
             }
             let url = canonical_youtube_url(&url);
@@ -57,7 +70,7 @@ impl MetadataService {
             }
         }
 
-        let total = video_urls.len() + playlist_urls.len() + queries.len();
+        let total = video_urls.len() + playlist_urls.len() + other_urls.len() + queries.len();
         let _ = app.emit(
             "analyze://progress",
             AnalyzeProgressEvent {
@@ -165,6 +178,22 @@ impl MetadataService {
                     }
                 }
                 Err(err) => warnings.push(err.user_message()),
+            }
+        }
+
+        for url in other_urls {
+            match Self::analyze_other(&runner, &settings, &url).await {
+                Ok(item) => {
+                    if seen.insert(item.id.clone()) {
+                        videos.push(item);
+                    }
+                }
+                Err(err) => {
+                    let site = crate::sites::detect_site(&url)
+                        .map(|site| site.label())
+                        .unwrap_or("Link");
+                    warnings.push(format!("{site}: {}", err.user_message()));
+                }
             }
         }
 
@@ -279,6 +308,30 @@ impl MetadataService {
         }
         let json = extract_json(&stdout)?;
         Ok(normalize_json(&json, url))
+    }
+
+    /// A single public video on a non-YouTube site (Vimeo, TikTok, X,
+    /// Instagram, Facebook). Never expands playlists or profiles.
+    async fn analyze_other(
+        runner: &YtDlpRunner,
+        settings: &crate::models::AppSettings,
+        url: &str,
+    ) -> Result<VideoItem, AppError> {
+        let extra = vec![
+            "--skip-download".into(),
+            "--no-write-info-json".into(),
+            "--ignore-no-formats-error".into(),
+            "--dump-single-json".into(),
+            "--no-playlist".into(),
+        ];
+        let (stdout, stderr, code) = runner
+            .run_analyze_kind(&extra, &[url.to_string()], settings, 90, false)
+            .await?;
+        if code != 0 && stdout.find('{').is_none() {
+            return Err(AppError::Message(map_ytdlp_error(&stderr, false)));
+        }
+        let json = extract_json(&stdout)?;
+        Ok(other_site_video(&json, url))
     }
 
     async fn analyze_videos_batch(
@@ -501,6 +554,66 @@ fn normalize_json(json: &Value, fallback_url: &str) -> (Vec<VideoItem>, Option<P
             vec![video_from_json(json, None, None, None, fallback_url)],
             None,
         )
+    }
+}
+
+pub const BLOCKED_SITE_MESSAGE: &str =
+    "Paid courses and DRM-protected platforms (Hotmart, Udemy, Kiwify and similar) are not supported.";
+
+/// Build a queue item for a non-YouTube link. The pasted link is kept as the
+/// download URL so yt-dlp always gets exactly what the user shared.
+fn other_site_video(json: &Value, original_url: &str) -> VideoItem {
+    let entry = if json.get("_type").and_then(Value::as_str) == Some("playlist") {
+        json.get("entries")
+            .and_then(Value::as_array)
+            .and_then(|entries| entries.iter().find(|entry| !entry.is_null()))
+            .unwrap_or(json)
+    } else {
+        json
+    };
+    let pick = |key: &str| -> Option<String> {
+        entry
+            .get(key)
+            .or_else(|| json.get(key))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToString::to_string)
+    };
+    let site = crate::sites::detect_site(original_url);
+    let id = pick("id").unwrap_or_else(|| crate::sites::fallback_id(original_url));
+    let id = match site {
+        Some(site) if !id.starts_with("link-") => format!("{}-{id}", site.label().to_lowercase()),
+        _ => id,
+    };
+    let title = pick("title")
+        .or_else(|| pick("description").map(|d| d.chars().take(80).collect()))
+        .unwrap_or_else(|| "Untitled".into());
+    let webpage = pick("webpage_url")
+        .filter(|value| value.starts_with("https://") || value.starts_with("http://"))
+        .filter(|value| crate::sites::is_supported_url(value))
+        .unwrap_or_else(|| original_url.to_string());
+    let thumbnail = pick("thumbnail").filter(|value| value.starts_with("https://"));
+    VideoItem {
+        id,
+        url: original_url.to_string(),
+        title,
+        thumbnail,
+        duration: entry
+            .get("duration")
+            .or_else(|| json.get("duration"))
+            .and_then(Value::as_f64),
+        uploader: pick("uploader").or_else(|| pick("channel")).or_else(|| pick("uploader_id")),
+        webpage_url: webpage,
+        playlist_id: None,
+        playlist_title: None,
+        playlist_index: None,
+        available_qualities: collect_heights(entry),
+        available: true,
+        unavailable_reason: None,
+        selected: true,
+        audio_languages: vec![],
+        selected_audio: None,
     }
 }
 
@@ -746,6 +859,26 @@ fn language_label(code: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn other_site_keeps_original_link_and_prefixes_id() {
+        let json = serde_json::json!({
+            "id": "76979871",
+            "title": "Short film",
+            "webpage_url": "https://vimeo.com/76979871",
+            "thumbnail": "https://i.vimeocdn.com/x.jpg",
+            "uploader": "Studio",
+            "duration": 62.0,
+            "formats": [{"height": 720}, {"height": 1080}]
+        });
+        let item = other_site_video(&json, "https://vimeo.com/76979871?share=copy");
+        assert_eq!(item.id, "vimeo-76979871");
+        assert_eq!(item.url, "https://vimeo.com/76979871?share=copy");
+        assert_eq!(item.webpage_url, "https://vimeo.com/76979871");
+        assert_eq!(item.title, "Short film");
+        assert!(item.available);
+        assert!(item.playlist_id.is_none());
+    }
 
     #[test]
     fn playlist_keeps_unavailable_entries_and_counts() {
