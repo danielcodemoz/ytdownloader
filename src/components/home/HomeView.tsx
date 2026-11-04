@@ -21,6 +21,8 @@ interface HomeViewProps {
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
+const GLOW_SITES: SiteId[] = ["youtube", "instagram", "tiktok", "vimeo", "x", "facebook"];
+
 export function HomeView({
   input,
   onChange,
@@ -37,6 +39,8 @@ export function HomeView({
   const [showOptions, setShowOptions] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const sites = sitesInText(input);
+  // Border glow follows the first detected platform; YouTube red by default.
+  const glowSite: SiteId = sites[0] ?? "youtube";
 
   useEffect(() => {
     boxRef.current?.focus();
@@ -72,7 +76,10 @@ export function HomeView({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-surface p-2 shadow-[var(--shadow)] focus-within:border-muted">
+        <div className="glow-card relative rounded-2xl border border-border bg-surface p-2 shadow-[var(--shadow)]" data-site={glowSite}>
+          {GLOW_SITES.map((id) => (
+            <span key={id} aria-hidden className={`glow-ring glow-${id}`} style={{ opacity: glowSite === id ? 1 : 0 }} />
+          ))}
           <textarea
             ref={boxRef}
             value={input}
