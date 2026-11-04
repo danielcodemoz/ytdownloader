@@ -6,7 +6,9 @@ import {
   Eye, 
   Wrench, 
   Settings, 
-  Info 
+  Info,
+  Moon,
+  Sun,
 } from "lucide-react";
 import type { MessageKey } from "../../i18n";
 import { AppLogo } from "../common/AppLogo";
@@ -18,6 +20,8 @@ interface SidebarProps {
   watchCount: number;
   scheduleCount: number;
   appVersion: string;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
@@ -28,6 +32,8 @@ export function Sidebar({
   watchCount,
   scheduleCount,
   appVersion,
+  theme,
+  onToggleTheme,
   t,
 }: SidebarProps) {
   const items = [
@@ -82,7 +88,18 @@ export function Sidebar({
           );
         })}
       </nav>
-      <div className="px-4 py-3 text-[11px] text-muted">v{appVersion} · danielpro.dev</div>
+      <div className="flex items-center justify-between gap-2 px-3 py-3">
+        <span className="truncate pl-1 text-[11px] text-muted">v{appVersion} · danielpro.dev</span>
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          title={`${t("toggleTheme")} (${theme === "dark" ? t("themeLight") : t("themeDark")})`}
+          aria-label={t("toggleTheme")}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-2 text-muted transition-colors hover:text-text"
+        >
+          {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+        </button>
+      </div>
     </aside>
   );
 }

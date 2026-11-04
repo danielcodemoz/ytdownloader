@@ -129,7 +129,7 @@ export const en = {
   settingsSaved: "Settings saved.",
   aboutTitle: "ytDownloader",
   aboutBlurb: "Lightweight desktop video downloader",
-  developedBy: "Developed by Daniel Manganhe",
+  developedBy: "Developed by",
   thirdParty: "Third-party notices",
   thirdPartyFile: "THIRD_PARTY_NOTICES.md",
   version: "Version",

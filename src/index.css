@@ -17,18 +17,18 @@
 }
 
 :root[data-theme="light"] {
-  --bg: #e6e2dc;
-  --surface: #efebe4;
-  --surface-2: #e0dbd3;
-  --border: #c9c2b8;
-  --text: #2c2824;
-  --muted: #6e675e;
-  --accent: #a63a33;
-  --accent-hover: #b8473f;
-  --success: #2f7d54;
-  --warning: #8f7214;
-  --danger: #a63a33;
-  --shadow: 0 8px 24px rgba(44, 40, 36, 0.08);
+  --bg: #eef0f3;
+  --surface: #ffffff;
+  --surface-2: #e7eaee;
+  --border: #d2d7de;
+  --text: #1b1f24;
+  --muted: #56606c;
+  --accent: #b0382f;
+  --accent-hover: #c2453b;
+  --success: #23774b;
+  --warning: #85660c;
+  --danger: #b0382f;
+  --shadow: 0 8px 24px rgba(27, 31, 36, 0.08);
   color-scheme: light;
 }
 

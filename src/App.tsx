@@ -77,6 +77,13 @@ function videoFromHistory(item: HistoryItem): VideoItem {
   };
 }
 
+function resolvedTheme(theme: AppSettings["theme"]): "dark" | "light" {
+  if (theme === "system") {
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return theme === "light" ? "light" : "dark";
+}
+
 function applyTheme(theme: AppSettings["theme"]) {
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const resolved = theme === "system" ? (prefersDark ? "dark" : "light") : theme;
@@ -956,6 +963,12 @@ export default function App() {
         watchCount={watched.length}
         scheduleCount={schedules.filter((item) => item.status === "pending").length}
         appVersion={versions?.appVersion ?? "1.1.0"}
+        theme={resolvedTheme(settings?.theme ?? "dark")}
+        onToggleTheme={() => {
+          if (!settings) return;
+          const next = resolvedTheme(settings.theme) === "dark" ? "light" : "dark";
+          void persistSettings({ ...settings, theme: next }, true);
+        }}
         t={t}
       />
 

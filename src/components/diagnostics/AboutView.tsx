@@ -4,6 +4,14 @@ import { AppLogo } from "../common/AppLogo";
 import { RightsNoticeText } from "../common/RightsNotice";
 import { shortToolVersion } from "../../lib/formatting";
 import type { MessageKey } from "../../i18n";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+const PORTFOLIO = "https://danielpro.dev";
+
+function openPortfolio(event: React.MouseEvent) {
+  event.preventDefault();
+  openUrl(PORTFOLIO).catch(() => window.open(PORTFOLIO, "_blank", "noopener"));
+}
 
 export interface UpdateState {
   checking: boolean;
@@ -46,7 +54,17 @@ export function AboutView({
         <AppLogo size={48} />
         <h3 className="mt-4 text-lg font-medium">{t("aboutTitle")}</h3>
         <p className="mt-1 text-sm text-muted">{t("aboutBlurb")}</p>
-        <p className="mt-2 text-sm">{t("developedBy")}</p>
+        <p className="mt-2 text-sm">
+          {t("developedBy")}{" "}
+          <a
+            href={PORTFOLIO}
+            onClick={openPortfolio}
+            className="font-medium text-accent underline-offset-2 hover:underline"
+            title="danielpro.dev"
+          >
+            DanielPro
+          </a>
+        </p>
       </div>
 
       <div className="mx-auto mt-6 max-w-md divide-y divide-border rounded-lg border border-border px-4">

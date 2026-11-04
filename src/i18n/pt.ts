@@ -131,7 +131,7 @@ export const pt: typeof en = {
   settingsSaved: "Definições guardadas.",
   aboutTitle: "ytDownloader",
   aboutBlurb: "Descarregador de vídeo para ambiente de trabalho",
-  developedBy: "Desenvolvido por Daniel Manganhe",
+  developedBy: "Desenvolvido por",
   thirdParty: "Avisos de terceiros",
   thirdPartyFile: "THIRD_PARTY_NOTICES.md",
   version: "Versão",
