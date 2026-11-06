@@ -123,6 +123,21 @@ pub fn get_queue(state: State<'_, AppState>) -> Result<Vec<DownloadTask>, String
     Ok(state.manager.list())
 }
 
+/// Page links waiting in the paste box. Peek does not start a download.
+#[tauri::command]
+pub fn peek_deep_link_results(app: AppHandle) -> Vec<crate::deep_link::DeepLinkResult> {
+    app.try_state::<crate::deep_link::DeepLinkInbox>()
+        .map(|inbox| inbox.peek())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn ack_deep_link_results(app: AppHandle, ids: Vec<u64>) {
+    if let Some(inbox) = app.try_state::<crate::deep_link::DeepLinkInbox>() {
+        inbox.ack(&ids);
+    }
+}
+
 #[tauri::command]
 pub async fn choose_download_directory(app: AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = oneshot::channel();
@@ -294,7 +309,7 @@ pub async fn export_history_pdf(app: AppHandle) -> Result<Option<String>, String
         .set_title("Export history")
         .add_filter("PDF", &["pdf"])
         .set_file_name(&format!(
-            "Youtube Videos Report- {}.pdf",
+            "ytDownloader Videos Report - {}.pdf",
             chrono::Local::now().format("%d-%m-%Y")
         ))
         .save_file(move |file| {
@@ -317,9 +332,10 @@ pub fn list_watched_playlists(app: AppHandle) -> Result<Vec<WatchedPlaylist>, St
 #[tauri::command]
 pub fn watch_playlist(
     app: AppHandle,
+    state: State<'_, AppState>,
     payload: WatchPlaylistRequest,
 ) -> Result<WatchedPlaylist, String> {
-    watch::upsert_watch(&app, payload).map_err(err)
+    watch::upsert_watch(&app, payload, &state.manager.list()).map_err(err)
 }
 
 #[tauri::command]
@@ -334,6 +350,21 @@ pub fn set_watch_auto_download(
     enabled: bool,
 ) -> Result<(), String> {
     watch::set_auto_download(&app, &playlist_id, enabled).map_err(err)
+}
+
+#[tauri::command]
+pub fn get_watch_paused(app: AppHandle) -> Result<bool, String> {
+    watch::is_paused(&app).map_err(err)
+}
+
+#[tauri::command]
+pub fn set_watch_paused(app: AppHandle, playlist_id: String, paused: bool) -> Result<(), String> {
+    watch::set_paused(&app, &playlist_id, paused).map_err(err)
+}
+
+#[tauri::command]
+pub fn set_watch_global_paused(app: AppHandle, paused: bool) -> Result<(), String> {
+    watch::set_global_paused(&app, paused).map_err(err)
 }
 
 #[tauri::command]
@@ -511,6 +542,11 @@ pub async fn ffmpeg_list_jobs(state: State<'_, AppState>) -> Result<Vec<FFmpegJo
 }
 
 #[tauri::command]
+pub async fn ffmpeg_clear_jobs(state: State<'_, AppState>) -> Result<Vec<FFmpegJob>, String> {
+    Ok(state.tools.clear_finished_jobs().await)
+}
+
+#[tauri::command]
 pub async fn ffmpeg_remove_job(state: State<'_, AppState>, job_id: String) -> Result<(), String> {
     state.tools.remove_job(&job_id).await;
     Ok(())
@@ -594,6 +630,7 @@ pub async fn save_file(
     title: String,
     default_path: Option<String>,
     filters: Option<Vec<DialogFilter>>,
+    text_contents: Option<String>,
 ) -> Result<Option<String>, String> {
     let (tx, rx) = oneshot::channel();
     let mut dialog = app.dialog().file().set_title(title);
@@ -613,7 +650,11 @@ pub async fn save_file(
     dialog.save_file(move |file| {
         let _ = tx.send(file);
     });
-    Ok(rx.await.unwrap_or(None).map(file_path_string))
+    let picked = rx.await.unwrap_or(None).map(file_path_string);
+    if let (Some(path), Some(text)) = (&picked, text_contents) {
+        std::fs::write(path, text).map_err(|error| error.to_string())?;
+    }
+    Ok(picked)
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

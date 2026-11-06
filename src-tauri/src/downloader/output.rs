@@ -31,6 +31,9 @@ pub fn usable_playlist_title(title: Option<&str>) -> Option<String> {
 }
 
 pub fn expected_output_dir(settings: &AppSettings, task: &DownloadTask) -> PathBuf {
+    if let Some(dir) = &task.output_dir {
+        return PathBuf::from(dir);
+    }
     let base = PathBuf::from(&settings.download_directory);
     let from_playlist = usable_playlist_title(task.playlist_title.as_deref());
     if let Some(folder) = from_playlist {
@@ -326,6 +329,7 @@ pub(crate) mod tests {
             downloaded_bytes: 0,
             total_bytes: None,
             output_path: None,
+            output_dir: None,
             error: None,
             technical_details: None,
             started_at: None,
@@ -372,6 +376,16 @@ pub(crate) mod tests {
         let path = build_output_path(&settings(false), &task(Some("Affinity Course"), Some(2)));
         assert!(path.contains("/Affinity Course/"));
         assert!(path.contains("02 - "));
+    }
+
+    #[test]
+    fn pinned_watch_destination_survives_title_and_settings_changes() {
+        let mut item = task(Some("Renamed title"), Some(3));
+        item.output_dir = Some("/original/downloads/First title".into());
+        let mut changed = settings(false);
+        changed.download_directory = "/new/downloads".into();
+        assert_eq!(expected_output_dir(&changed, &item), PathBuf::from("/original/downloads/First title"));
+        assert!(build_output_path(&changed, &item).starts_with("/original/downloads/First title/03 - "));
     }
 
     #[test]

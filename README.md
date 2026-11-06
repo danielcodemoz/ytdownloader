@@ -4,7 +4,7 @@ Lightweight Windows desktop downloader built with Tauri v2, React and Rust, with
 
 Website and installers: https://youtubedownloader.danielpro.dev
 
-## Features (v1.1.0)
+## Features (v1.2.0)
 
 ### Downloads
 - **One paste box:** paste a link (Ctrl+V), press Enter, pick videos, download. Shift+Enter adds more links.
@@ -12,6 +12,7 @@ Website and installers: https://youtubedownloader.danielpro.dev
 - **Video** (MP4, up to 4K) or **audio only** (MP3 or M4A/AAC).
 - Queue with pause, resume, retry, reorder, two parallel downloads and history.
 - Playlist watch and scheduled downloads.
+- **Browser deep link:** `ytdownloader://add?url=<percent-encoded page URL>` (used by the MediaPulse extension). The link is checked against the supported-site list, the window comes to the front, and the address is placed in the paste box. A download does not start until you press Analyze and confirm. A second launch sends the link to the app that is already open.
 
 ### Options (collapsed on Home, also in Settings, all saved)
 - Subtitles: off, auto, one language (optionally with auto-generated), or all, either embedded or saved as separate files.
@@ -53,6 +54,24 @@ npm run build           # TypeScript check + Vite build
 cd src-tauri && cargo test && cargo check
 ```
 
+### Deep link (`ytdownloader://`)
+
+The scheme is declared in `src-tauri/tauri.conf.json` (`plugins.deep-link.desktop.schemes`). The NSIS installer registers it for the current user. The same setting is what the WiX/MSI bundler reads if that target is enabled later. Debug builds also register the scheme at startup so you can test without installing.
+
+The page URL must be percent-encoded. Only `http` and `https` links on the supported-site list are accepted (the same hosts as `src-tauri/src/sites.rs`). Other schemes, lookalike hosts, paid-course sites, over-long URLs and links with a username or password are refused with a message. The app does not run the URL as a command.
+
+On Windows, with the app running from `npm run tauri dev` or from an installed build:
+
+```powershell
+start ytdownloader://add?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ
+```
+
+The Home box shows `https://www.youtube.com/watch?v=dQw4w9WgXcQ` and nothing downloads. Run the command again while the window is open: the same window is focused and the link is not duplicated. This is refused:
+
+```powershell
+start ytdownloader://add?url=https%3A%2F%2Fexample.com%2Fvideo
+```
+
 ## Release (Windows) with auto-update
 
 The updater only installs files signed with your key. **Never commit the private key.** `*.key` is in `.gitignore`.
@@ -73,7 +92,7 @@ The updater only installs files signed with your key. **Never commit the private
    ```powershell
    npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'
    ```
-   The signed output goes to `src-tauri/target/release/bundle/nsis/` as `ytDownloader_1.1.0_x64-setup.exe` and `ytDownloader_1.1.0_x64-setup.exe.sig`.
+   The signed output goes to `src-tauri/target/release/bundle/nsis/` as `ytDownloader_1.2.0_x64-setup.exe` and `ytDownloader_1.2.0_x64-setup.exe.sig`.
 4. **Publish.**
    - Upload the installer to `/download/` on the site.
    - Fill `updates/latest.json` (the template is in the site repo): set `version`, `notes` and `pub_date`, set `platforms.windows-x86_64.url` to the installer URL, and set `platforms.windows-x86_64.signature` to the **text inside** the `.sig` file.

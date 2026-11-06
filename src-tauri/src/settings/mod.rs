@@ -52,7 +52,7 @@ pub fn default_settings(app: &AppHandle) -> AppSettings {
         shortcut_download_audio: "CommandOrControl+Shift+M".into(),
         rights_notice_accepted: false,
         card_glow: true,
-        card_glow_width: "medium".into(),
+        card_glow_width: "thick".into(),
     }
 }
 
@@ -82,6 +82,9 @@ pub fn load_settings(app: &AppHandle) -> AppSettings {
 
 /// Settings saved by v1.0 lack the v1.1 fields; give them sane values.
 pub fn normalize_new_fields(settings: &mut AppSettings) {
+    if !matches!(settings.card_glow_width.as_str(), "thin" | "medium" | "thick") {
+        settings.card_glow_width = "thick".into();
+    }
     if settings.audio_only_format != "mp3" && settings.audio_only_format != "m4a" {
         settings.audio_only_format = "mp3".into();
     }
@@ -135,10 +138,20 @@ mod glow_settings_tests {
     use crate::models::AppSettings;
 
     #[test]
-    fn old_settings_default_card_glow_on_medium() {
+    fn old_settings_default_card_glow_on_thick() {
         let json = r#"{"theme":"dark","language":"en","downloadDirectory":"D","parallelDownloads":2,"skipExisting":true,"createPlaylistFolder":true,"defaultFormat":"mp4","defaultQuality":"1080","embedMetadata":true,"embedThumbnail":false,"subtitles":"off","subtitleLanguage":"en","embedSubtitles":false,"authMode":"none","browser":"chrome","enableTechnicalLogs":false,"debugMode":false}"#;
         let s: AppSettings = serde_json::from_str(json).unwrap();
         assert!(s.card_glow);
-        assert_eq!(s.card_glow_width, "medium");
+        assert_eq!(s.card_glow_width, "thick");
+    }
+
+    #[test]
+    fn saved_medium_is_kept_and_invalid_width_uses_thick() {
+        let mut settings = crate::downloader::output::tests::settings(true);
+        super::normalize_new_fields(&mut settings);
+        assert_eq!(settings.card_glow_width, "medium");
+        settings.card_glow_width = String::new();
+        super::normalize_new_fields(&mut settings);
+        assert_eq!(settings.card_glow_width, "thick");
     }
 }

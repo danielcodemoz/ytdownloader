@@ -24,6 +24,52 @@ use std::os::windows::process::CommandExt;
 
 pub const PROGRESS_EVENT: &str = "tools://job";
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn clear_keeps_running_and_queued_jobs_and_cancel_handles() {
+        let manager = ToolsManager::new();
+        for (id, status) in [
+            ("run", JobStatus::Running),
+            ("queue", JobStatus::Queued),
+            ("done", JobStatus::Completed),
+            ("failed", JobStatus::Failed),
+            ("cancelled", JobStatus::Cancelled),
+        ] {
+            manager.jobs.lock().await.insert(
+                id.into(),
+                FFmpegJob {
+                    id: id.into(),
+                    tool: "trim".into(),
+                    status,
+                    progress: 42.0,
+                    input_path: "/in.mp4".into(),
+                    output_path: Some("/out.mp4".into()),
+                    error: None,
+                    started_at: "2026-11-06".into(),
+                },
+            );
+        }
+        let notify = Arc::new(Notify::new());
+        manager
+            .cancels
+            .lock()
+            .await
+            .insert("run".into(), notify.clone());
+        let jobs = manager.clear_finished_jobs().await;
+        assert_eq!(jobs.len(), 2);
+        assert!(jobs
+            .iter()
+            .all(|job| matches!(job.status, JobStatus::Running | JobStatus::Queued)));
+        assert_eq!(manager.jobs.lock().await["run"].progress, 42.0);
+        assert!(Arc::ptr_eq(&manager.cancels.lock().await["run"], &notify));
+        manager.jobs.lock().await.get_mut("run").unwrap().status = JobStatus::Completed;
+        assert_eq!(manager.clear_finished_jobs().await.len(), 1);
+    }
+}
+
 #[derive(Default)]
 pub struct ToolsManager {
     jobs: Arc<Mutex<HashMap<String, FFmpegJob>>>,
@@ -49,6 +95,15 @@ impl ToolsManager {
         if !running {
             self.jobs.lock().await.remove(id);
         }
+    }
+
+    /// Clearing the list never cancels jobs or drops their progress subscribers.
+    pub async fn clear_finished_jobs(&self) -> Vec<FFmpegJob> {
+        let mut jobs = self.jobs.lock().await;
+        jobs.retain(|_, job| matches!(job.status, JobStatus::Running | JobStatus::Queued));
+        let mut remaining: Vec<_> = jobs.values().cloned().collect();
+        remaining.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+        remaining
     }
 
     pub async fn cancel(&self, id: &str) {
@@ -78,7 +133,10 @@ impl ToolsManager {
         };
         let cancel = Arc::new(Notify::new());
         self.jobs.lock().await.insert(job.id.clone(), job.clone());
-        self.cancels.lock().await.insert(job.id.clone(), cancel.clone());
+        self.cancels
+            .lock()
+            .await
+            .insert(job.id.clone(), cancel.clone());
         let _ = app.emit(PROGRESS_EVENT, job.clone());
 
         let jobs = self.jobs.clone();
@@ -134,7 +192,9 @@ async fn run_ffmpeg(
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(crate::media::tools::CREATE_NO_WINDOW);
-    let mut child = cmd.spawn().map_err(|e| format!("Could not start FFmpeg: {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Could not start FFmpeg: {e}"))?;
     let stdout = child.stdout.take().ok_or("FFmpeg output unavailable")?;
     let stderr = child.stderr.take().ok_or("FFmpeg output unavailable")?;
 

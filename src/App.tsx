@@ -20,13 +20,15 @@ import {
   onAppNotice,
   onAppUpdateProgress,
   onClipboardUrls,
+  onDeepLink,
   onHotkeyQueued,
   onProgress,
   onScheduleUpdated,
   onStatus,
   onWatchNotice,
 } from "./lib/tauri";
-import { detectSite } from "./lib/sites";
+import { deepLinkMessageKey, type DeepLinkResult } from "./lib/deepLink";
+import { detectSite, isSupportedUrl } from "./lib/sites";
 import {
   buildWatchVideosUrl,
   extractVideoId,
@@ -95,6 +97,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [draftSettings, setDraftSettings] = useState<AppSettings | null>(null);
   const [input, setInput] = useState("");
+  const [homeFocusNonce, setHomeFocusNonce] = useState(0);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [videos, setVideos] = useState<VideoItem[]>([]);
@@ -114,6 +117,9 @@ export default function App() {
   const [watchAdding, setWatchAdding] = useState(false);
   const [watchError, setWatchError] = useState<string | null>(null);
   const [watchNotice, setWatchNotice] = useState<WatchNotice | null>(null);
+  const [watchesPaused, setWatchesPaused] = useState(false);
+  const [watchToRemove, setWatchToRemove] = useState<string | null>(null);
+  const [watchRemoving, setWatchRemoving] = useState(false);
   const [ytdlpUpdatedOpen, setYtdlpUpdatedOpen] = useState(false);
   const [ytdlpUpdatedVersion, setYtdlpUpdatedVersion] = useState<string | null>(
     null,
@@ -142,6 +148,9 @@ export default function App() {
     updatedThisSession: false,
   });
 
+  const seenDeepLinks = useRef(new Set<number>());
+  const queuedDeepLinks = useRef<DeepLinkResult[]>([]);
+  const settingsReady = useRef(false);
   const t = useCallback(
     (key: MessageKey, vars?: Record<string, string | number>) =>
       translate(settings?.language ?? "en", key, vars),
@@ -183,6 +192,38 @@ export default function App() {
   }, []);
   const recoverYtdlpRef = useRef(recoverYtdlpIfNeeded);
   recoverYtdlpRef.current = recoverYtdlpIfNeeded;
+  const languageRef = useRef(settings?.language ?? "en");
+  languageRef.current = settings?.language ?? "en";
+
+  const applyDeepLink = useCallback((result: DeepLinkResult) => {
+    if (seenDeepLinks.current.has(result.id)) return;
+    if (!settingsReady.current) {
+      queuedDeepLinks.current.push(result);
+      return;
+    }
+    seenDeepLinks.current.add(result.id);
+    setCurrentView("home");
+    setHomeFocusNonce((nonce) => nonce + 1);
+    const page = result.url?.trim();
+    if (result.accepted && page && isSupportedUrl(page)) {
+      setInput((current) => mergeClipboardUrls(current, [page]));
+      setError(null);
+      setAppNotice({
+        title: translate(languageRef.current, "deepLinkTitle"),
+        body: translate(languageRef.current, "deepLinkAdded"),
+      });
+      return;
+    }
+    setError(translate(languageRef.current, deepLinkMessageKey(result.reason)));
+  }, []);
+
+  useEffect(() => {
+    languageRef.current = settings?.language ?? "en";
+    if (!settings) return;
+    settingsReady.current = true;
+    const queued = queuedDeepLinks.current.splice(0);
+    queued.forEach((result) => applyDeepLink(result));
+  }, [settings, applyDeepLink]);
 
   useEffect(() => {
     let cancelled = false;
@@ -196,15 +237,17 @@ export default function App() {
         setQuality(loaded.defaultQuality);
         applyTheme(loaded.theme);
         document.documentElement.lang = loaded.language;
-        const [queue, bins, watches, planned] = await Promise.all([
+        const [queue, bins, watches, planned, paused] = await Promise.all([
           api.getQueue(),
           api.getBinaryVersions(),
           api.listWatchedPlaylists().catch(() => []),
           api.listSchedules().catch(() => []),
+          api.getWatchPaused(),
         ]);
         if (cancelled) return;
         setTasks(queue);
         setWatched(watches);
+        setWatchesPaused(paused);
         setSchedules(planned);
         void api.getDownloadStats().then(setStats).catch(() => undefined);
         // Silent check: never blocks or errors on startup.
@@ -359,13 +402,42 @@ export default function App() {
         return;
       }
       unsubs.push(updateUnsub);
+      const pendingAcks = new Set<number>();
+      let ackTimer = 0;
+      const scheduleAck = (id: number) => {
+        pendingAcks.add(id);
+        window.clearTimeout(ackTimer);
+        ackTimer = window.setTimeout(() => {
+          const ids = [...pendingAcks];
+          pendingAcks.clear();
+          if (ids.length) void api.ackDeepLinkResults(ids).catch(() => undefined);
+        }, 50);
+      };
+      const deepLinkUnsub = await onDeepLink((result) => {
+        applyDeepLink(result);
+        scheduleAck(result.id);
+      });
+      if (disposed) {
+        deepLinkUnsub();
+        window.clearTimeout(ackTimer);
+        return;
+      }
+      unsubs.push(deepLinkUnsub);
+      const pending = await api.peekDeepLinkResults().catch(() => []);
+      if (!disposed) {
+        pending.forEach((result) => {
+          applyDeepLink(result);
+          scheduleAck(result.id);
+        });
+      }
+      unsubs.push(() => window.clearTimeout(ackTimer));
     };
     void setup();
     return () => {
       disposed = true;
       unsubs.forEach((fn) => fn());
     };
-  }, []);
+  }, [applyDeepLink]);
 
   async function analyze(rightsOk = false) {
     setError(null);
@@ -615,6 +687,7 @@ export default function App() {
     } else if (view === "watch") {
       setWatchError(null);
       void api.listWatchedPlaylists().then(setWatched);
+      void api.getWatchPaused().then(setWatchesPaused).catch((err) => setWatchError(String(err)));
     } else if (view === "settings") {
       setDraftSettings(settings);
       setSettingsStatus(null);
@@ -641,12 +714,13 @@ export default function App() {
             }}
             settings={settings}
             onOptionsChange={(partial) => void persistSettings({ ...settings, ...partial }, true)}
+            focusNonce={homeFocusNonce}
             t={t}
           />
         );
       case "downloads":
         return (
-          <div className="flex flex-1 flex-col overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="border-b border-border bg-surface px-6 py-4">
               <h2 className="text-xl font-semibold text-text">{t("downloads")}</h2>
             </div>
@@ -797,6 +871,7 @@ export default function App() {
         return (
           <WatchView
             items={watched}
+            globalPaused={watchesPaused}
             checking={watchChecking}
             adding={watchAdding}
             error={watchError}
@@ -845,26 +920,34 @@ export default function App() {
               }
             }}
             onCheck={async () => {
+              setWatchError(null);
               setWatchChecking(true);
               try {
                 const notices = await api.checkWatchedPlaylists();
                 setWatched(await api.listWatchedPlaylists());
                 if (notices[0]) setWatchNotice(notices[0]);
+              } catch (err) {
+                setWatchError(String(err));
               } finally {
                 setWatchChecking(false);
               }
             }}
             onRemove={(id) => {
-              void api.unwatchPlaylist(id);
-              setWatched((current) => current.filter((item) => item.id !== id));
+              setWatchError(null);
+              setWatchToRemove(id);
             }}
             onToggleAuto={(id, enabled) => {
-              void api.setWatchAutoDownload(id, enabled);
-              setWatched((current) =>
+              void api.setWatchAutoDownload(id, enabled).then(() => setWatched((current) =>
                 current.map((item) =>
                   item.id === id ? { ...item, autoDownload: enabled } : item,
                 ),
-              );
+              )).catch((err) => setWatchError(String(err)));
+            }}
+            onTogglePaused={(id, paused) => {
+              void api.setWatchPaused(id, paused).then(() => setWatched((current) => current.map((item) => item.id === id ? { ...item, paused } : item))).catch((err) => setWatchError(String(err)));
+            }}
+            onToggleGlobal={(paused) => {
+              void api.setWatchGlobalPaused(paused).then(() => setWatchesPaused(paused)).catch((err) => setWatchError(String(err)));
             }}
             t={t}
           />
@@ -962,7 +1045,7 @@ export default function App() {
         queueCount={tasks.length}
         watchCount={watched.length}
         scheduleCount={schedules.filter((item) => item.status === "pending").length}
-        appVersion={versions?.appVersion ?? "1.1.0"}
+        appVersion={versions?.appVersion ?? "1.2.0"}
         theme={resolvedTheme(settings?.theme ?? "dark")}
         onToggleTheme={() => {
           if (!settings) return;
@@ -1085,10 +1168,8 @@ export default function App() {
               group.find((video) => video.playlistTitle)?.playlistTitle || "Playlist";
             const already = watched.some((item) => item.id === playlistId);
             if (already) {
-              void api.unwatchPlaylist(playlistId);
-              setWatched((current) =>
-                current.filter((item) => item.id !== playlistId),
-              );
+              setWatchError(null);
+              setWatchToRemove(playlistId);
               return;
             }
             void api
@@ -1153,6 +1234,24 @@ export default function App() {
           }}
           t={t}
         />
+      ) : null}
+
+      {watchToRemove ? (
+        <Modal title={t("stopWatching")} onClose={() => { if (!watchRemoving) setWatchToRemove(null); }} widthClass="w-[440px]" footer={
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" disabled={watchRemoving} onClick={() => setWatchToRemove(null)} className="rounded-md border border-border px-4 py-2 text-sm">{t("cancel")}</button>
+            <button type="button" disabled={watchRemoving} onClick={() => {
+              setWatchRemoving(true);
+              void api.unwatchPlaylist(watchToRemove).then(() => {
+                setWatched((current) => current.filter((item) => item.id !== watchToRemove));
+                setWatchToRemove(null);
+              }).catch((err) => setWatchError(String(err))).finally(() => setWatchRemoving(false));
+            }} className="rounded-md bg-danger px-4 py-2 text-sm text-white disabled:opacity-50">{t("stopWatching")}</button>
+          </div>
+        }>
+          <p className="text-sm">{t("confirmWatchStop", { title: watched.find((item) => item.id === watchToRemove)?.title ?? "" })}</p>
+          {watchError ? <p role="alert" className="mt-3 text-sm text-danger">{watchError}</p> : null}
+        </Modal>
       ) : null}
 
       {ytdlpUpdatedOpen ? (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Clipboard, Music, Video } from "lucide-react";
+import { ChevronDown, ChevronUp, Clipboard, Music, Video, X } from "lucide-react";
 import type { MessageKey } from "../../i18n";
 import type { AppSettings, DownloadStats } from "../../types";
 import { SITE_LABELS, sitesInText, type SiteId } from "../../lib/sites";
@@ -18,10 +18,11 @@ interface HomeViewProps {
   onAudioOnlyChange: (audioOnly: boolean) => void;
   settings: AppSettings;
   onOptionsChange: (partial: Partial<AppSettings>) => void;
+  focusNonce?: number;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
-const GLOW_SITES: SiteId[] = ["youtube", "instagram", "tiktok", "vimeo", "x", "facebook"];
+const GLOW_PALETTES = ["youtube", "instagram", "blue"] as const;
 
 export function HomeView({
   input,
@@ -34,18 +35,17 @@ export function HomeView({
   onAudioOnlyChange,
   settings,
   onOptionsChange,
+  focusNonce = 0,
   t,
 }: HomeViewProps) {
   const [showOptions, setShowOptions] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const sites = sitesInText(input);
-  // Border glow follows the first detected platform; YouTube red by default.
-  const glowSite: SiteId = sites[0] ?? "youtube";
   const glowOn = settings.cardGlow ?? true;
 
   useEffect(() => {
     boxRef.current?.focus();
-  }, []);
+  }, [focusNonce]);
 
   const pasteFromClipboard = async () => {
     try {
@@ -79,12 +79,11 @@ export function HomeView({
 
         <div
           className={glowOn ? "glow-wrap" : "rounded-2xl border border-border shadow-[var(--shadow)]"}
-          data-site={glowSite}
-          data-width={settings.cardGlowWidth ?? "medium"}
+          data-width={settings.cardGlowWidth ?? "thick"}
         >
           {glowOn &&
-            GLOW_SITES.map((id) => (
-              <span key={id} aria-hidden className={`glow-layer glow-${id}`} style={{ opacity: glowSite === id ? 1 : 0 }}>
+            GLOW_PALETTES.map((id) => (
+              <span key={id} aria-hidden className={`glow-layer glow-${id}`}>
                 <span className="glow-halo" />
                 <span className="glow-line" />
               </span>
@@ -129,6 +128,18 @@ export function HomeView({
                 <Music size={14} /> {t("audioShort", { codec: audioLabel })}
               </button>
             </div>
+            {input.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => { onChange(""); boxRef.current?.focus(); }}
+                disabled={analyzing}
+                className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-text disabled:opacity-50"
+                title={t("clearLinks")}
+                aria-label={t("clearLinks")}
+              >
+                <X size={18} />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => void pasteFromClipboard()}

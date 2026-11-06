@@ -68,7 +68,7 @@ export function SettingsModal({
       onClose={onClose}
       asPage
       footer={
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-surface-2 p-3">
           <span className="text-sm text-muted" role="status">{status ?? ""}</span>
           <button
             type="button"
@@ -108,7 +108,7 @@ export function SettingsModal({
           <Row label={t("cardGlowWidth")}>
             <Select
               label={t("cardGlowWidth")}
-              value={settings.cardGlowWidth ?? "medium"}
+              value={settings.cardGlowWidth ?? "thick"}
               onChange={(value) => patch({ cardGlowWidth: value as AppSettings["cardGlowWidth"] })}
             >
               <option value="thin">{t("glowThin")}</option>

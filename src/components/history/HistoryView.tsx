@@ -60,8 +60,8 @@ export function HistoryView({
 
   return (
     <Modal title={t("history")} onClose={onClose} widthClass="w-[720px]">
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label className="relative min-w-0 flex-1">
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface-2 p-3">
+        <label className="relative min-w-40 flex-1">
           <Search
             size={14}
             className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"

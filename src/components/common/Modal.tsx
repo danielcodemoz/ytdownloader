@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 interface ModalProps {
@@ -21,14 +21,17 @@ export function Modal({
   footer,
   asPage = false,
 }: ModalProps) {
+  const titleId = useId();
   useEffect(() => {
     if (asPage) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      const topDialog = dialogs[dialogs.length - 1];
+      if (event.key === "Escape" && topDialog?.getAttribute("aria-labelledby") === titleId) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, asPage]);
+  }, [onClose, asPage, titleId]);
 
   if (asPage) {
     return (
@@ -59,11 +62,11 @@ export function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
-        className={`flex max-h-[min(860px,92vh)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-[var(--shadow)] ${widthClass}`}
+        aria-labelledby={titleId}
+        className={`flex max-h-[min(860px,92vh)] max-w-full flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-[var(--shadow)] ${widthClass}`}
       >
         <header className="flex items-center justify-between border-b border-border px-5 py-4">
-          <h2 id="modal-title" className="text-lg font-medium">
+          <h2 id={titleId} className="text-lg font-medium">
             {title}
           </h2>
           <button

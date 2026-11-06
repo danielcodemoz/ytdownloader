@@ -111,23 +111,26 @@ input:focus-visible {
   initial-value: 0deg;
 }
 .glow-wrap {
-  --gw: 1.75px;
+  --gw: 5px;
+  --glow-blur: 20px;
+  --glow-spread: -5px;
+  --glow-halo-o: 0.55;
   position: relative;
   isolation: isolate;
   border-radius: 1rem;
   padding: var(--gw);
   box-shadow: var(--shadow);
 }
-.glow-wrap[data-width="thin"] { --gw: 1px; }
-.glow-wrap[data-width="thick"] { --gw: 3px; }
+.glow-wrap[data-width="thin"] { --gw: 1px; --glow-blur: 12px; --glow-spread: -2px; --glow-halo-o: 0.3; }
+.glow-wrap[data-width="medium"] { --gw: 1.75px; --glow-blur: 12px; --glow-spread: -2px; --glow-halo-o: 0.35; }
+.glow-wrap[data-width="thick"] { --gw: 5px; }
 .glow-layer {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
   z-index: 0;
-  transition: opacity 600ms ease;
-  animation: glow-spin 6s linear infinite;
+  animation: glow-spin 18s linear infinite;
 }
 .glow-line,
 .glow-halo {
@@ -138,11 +141,11 @@ input:focus-visible {
 }
 .glow-line { opacity: var(--glow-line-o, 0.9); }
 .glow-halo {
-  inset: -2px;
-  filter: blur(12px);
+  inset: var(--glow-spread);
+  filter: blur(var(--glow-blur));
   opacity: var(--glow-halo-o, 0.35);
 }
-:root[data-theme="light"] .glow-wrap { --glow-line-o: 0.85; --glow-halo-o: 0.22; }
+:root[data-theme="light"] .glow-wrap { --glow-line-o: 0.85; }
 .glow-inner {
   position: relative;
   z-index: 1;
@@ -151,6 +154,15 @@ input:focus-visible {
 }
 .glow-youtube { --glow: #7a1f19, #e0625a, #ff8a80, #c4453c, #7a1f19 60%, #c4453c 80%, #7a1f19; }
 .glow-instagram { --glow: #feda75, #fa7e1e, #d62976, #962fbf, #4f5bd5, #feda75; }
+.glow-blue { --glow: #123d9c, #4285ff, #8acbff, #2362e2, #123d9c; }
+/* Each palette holds for most of its 3-second slot, then crossfades for 0.6s.
+   Explicit keyframes keep the first frame red and the loop seam continuous. */
+.glow-layer.glow-youtube { animation: glow-spin 18s linear infinite, glow-red-cycle 9s linear infinite; }
+.glow-layer.glow-instagram { animation: glow-spin 18s linear infinite, glow-instagram-cycle 9s linear infinite; }
+.glow-layer.glow-blue { animation: glow-spin 18s linear infinite, glow-blue-cycle 9s linear infinite; }
+@keyframes glow-red-cycle { 0%, 26.667%, 100% { opacity: 1; } 33.333%, 93.333% { opacity: 0; } }
+@keyframes glow-instagram-cycle { 0%, 26.667%, 66.667%, 100% { opacity: 0; } 33.333%, 60% { opacity: 1; } }
+@keyframes glow-blue-cycle { 0%, 60%, 100% { opacity: 0; } 66.667%, 93.333% { opacity: 1; } }
 .glow-tiktok { --glow: #25f4ee, #0d6e6b, #fe2c55, #6e1426, #25f4ee; }
 .glow-vimeo { --glow: #1ab7ea, #0c5a74, #7fd6f5, #0c5a74, #1ab7ea; }
 .glow-x { --glow: #5a5a5a, #e8e8e8, #5a5a5a, #a0a0a0, #5a5a5a; }
@@ -160,5 +172,7 @@ input:focus-visible {
   to { --glow-angle: 360deg; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .glow-layer { transition: none; animation: none; }
+  .glow-wrap { --gw: 5px; }
+  .glow-wrap .glow-layer { animation: none; opacity: 0; }
+  .glow-wrap .glow-youtube { opacity: 1; }
 }
