@@ -175,6 +175,8 @@ export interface WatchedPlaylist {
   format: MediaFormat;
   quality: QualityOption;
   lastChecked: string | null;
+  outputDir: string | null;
+  paused: boolean;
 }
 
 export interface WatchNotice {

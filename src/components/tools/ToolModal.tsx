@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle, FileVideo, Folder, Loader2, XCircle } from "lucide-react";
+import { CheckCircle, FileDown, FileVideo, Folder, Loader2, XCircle } from "lucide-react";
 import { Modal } from "../common/Modal";
 import { Select, Switch } from "../common/Controls";
 import type { MessageKey } from "../../i18n";
@@ -8,6 +8,7 @@ import { formatBytes, formatDuration } from "../../lib/formatting";
 import type { FFmpegJob, MediaInfo, ToolOptions } from "../../types";
 import { folderOf, formatClock, inputExtensions, outputFormats, parseTime, supportsBatch, type ToolKey } from "./toolConfig";
 import { ResizePreview, TrimEditor } from "./VideoEditor";
+import { formatMediaInfoTxt, mediaInfoRows } from "../../lib/mediaInfo";
 
 interface BatchItem {
   path: string;
@@ -237,6 +238,21 @@ export function ToolModal({ toolId, title, onClose, onOpenFile, onOpenFolder, t 
 
   const outputFolder = job?.outputPath ? folderOf(job.outputPath) : null;
 
+  const exportInfo = async () => {
+    if (!info) return;
+    setError(null);
+    try {
+      await api.saveFile({
+        title: t("exportTxt"),
+        defaultPath: `${inputPath.replace(/\.[^./\\]+$/, "")}-info.txt`,
+        filters: [{ name: "TXT", extensions: ["txt"] }],
+        textContents: formatMediaInfoTxt(info, inputPath, t),
+      });
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   return (
     <Modal
       title={title}
@@ -244,7 +260,10 @@ export function ToolModal({ toolId, title, onClose, onOpenFile, onOpenFolder, t 
       widthClass="w-[560px]"
       footer={
         toolId === "info" ? (
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={() => void exportInfo()} disabled={!info} className="inline-flex items-center gap-2 rounded-md border border-border px-4 py-2 text-sm disabled:opacity-50">
+              <FileDown size={16} /> {t("exportTxt")}
+            </button>
             <button type="button" onClick={onClose} className="rounded-md border border-border px-4 py-2 text-sm">
               {t("close")}
             </button>
@@ -306,24 +325,11 @@ export function ToolModal({ toolId, title, onClose, onOpenFile, onOpenFolder, t 
         </div>
 
         {toolId === "info" && info ? (
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg border border-border px-4 py-3 text-sm">
-            {(
-              [
-                [t("mediaDuration"), info.duration ? formatDuration(info.duration) : "—"],
-                [t("mediaResolution"), info.width && info.height ? `${info.width}×${info.height}` : "—"],
-                [t("mediaVideoCodec"), info.codec ?? "—"],
-                ["FPS", info.fps ?? "—"],
-                [t("mediaAudioCodec"), info.audioCodec ?? "—"],
-                [t("mediaSampleRate"), info.sampleRate ? `${info.sampleRate} Hz` : "—"],
-                [t("mediaChannels"), info.channels ? String(info.channels) : "—"],
-                [t("mediaBitrate"), info.bitrate ? `${Math.round(Number(info.bitrate) / 1000)} kb/s` : "—"],
-                [t("mediaContainer"), info.format ?? "—"],
-                [t("mediaSize"), info.size ? formatBytes(info.size) : "—"],
-              ] as const
-            ).map(([label, value]) => (
+          <dl className="grid grid-cols-[minmax(7rem,auto)_minmax(0,1fr)] gap-x-5 gap-y-3 rounded-lg border border-border bg-surface-2 p-4 text-sm">
+            {mediaInfoRows(info, inputPath, t).map(([label, value]) => (
               <div key={label} className="contents">
                 <dt className="text-muted">{label}</dt>
-                <dd className="truncate text-right">{value}</dd>
+                <dd className="min-w-0 break-words [overflow-wrap:anywhere]">{value}</dd>
               </div>
             ))}
           </dl>

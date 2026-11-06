@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Bell, Folder, Pause, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { WatchedPlaylist } from "../../types";
 import { Modal } from "../common/Modal";
 import { Switch } from "../common/Controls";
@@ -10,11 +10,14 @@ interface WatchViewProps {
   checking: boolean;
   adding: boolean;
   error: string | null;
+  globalPaused: boolean;
   onClose: () => void;
   onCheck: () => void;
   onAdd: (url: string, autoDownload: boolean) => void;
   onRemove: (id: string) => void;
   onToggleAuto: (id: string, enabled: boolean) => void;
+  onTogglePaused: (id: string, paused: boolean) => void;
+  onToggleGlobal: (paused: boolean) => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
 }
 
@@ -23,11 +26,14 @@ export function WatchView({
   checking,
   adding,
   error,
+  globalPaused,
   onClose,
   onCheck,
   onAdd,
   onRemove,
   onToggleAuto,
+  onTogglePaused,
+  onToggleGlobal,
   t,
 }: WatchViewProps) {
   const [url, setUrl] = useState("");
@@ -39,12 +45,16 @@ export function WatchView({
       onClose={onClose}
       widthClass="w-[640px]"
       footer={
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button type="button" onClick={() => onToggleGlobal(!globalPaused)} aria-pressed={globalPaused} className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm">
+            {globalPaused ? <Play size={14} /> : <Pause size={14} />}
+            {t(globalPaused ? "resumeAllWatches" : "pauseAllWatches")}
+          </button>
           <button
             type="button"
             className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-sm"
             onClick={onCheck}
-            disabled={checking}
+            disabled={checking || globalPaused || !items.some((item) => !item.paused)}
           >
             <RefreshCw size={14} />
             {t("checkNow")}
@@ -53,8 +63,9 @@ export function WatchView({
       }
     >
       <p className="mb-3 text-sm text-muted">{t("addPlaylistHelp")}</p>
+      {globalPaused ? <p role="status" className="mb-4 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">{t("watchesPausedHint")}</p> : null}
       <form
-        className="mb-5 flex flex-col gap-2"
+        className="mb-5 flex flex-col gap-3 rounded-xl border border-border p-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (!url.trim() || adding) return;
@@ -89,8 +100,8 @@ export function WatchView({
             onChange={setAutoDownload}
           />
         </label>
-        {error ? <p className="text-xs text-danger">{error}</p> : null}
       </form>
+      {error ? <p role="alert" className="mb-4 text-sm text-danger">{error}</p> : null}
 
       {items.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted">
@@ -101,27 +112,36 @@ export function WatchView({
           {items.map((item) => (
             <article
               key={item.id}
-              className="rounded-xl border border-border bg-surface-2 p-3"
+              className="rounded-xl border border-border bg-surface-2 p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="truncate text-sm font-medium">{item.title}</h3>
+                  <span className={`mt-2 inline-block rounded-full px-2 py-1 text-xs ${item.paused || globalPaused ? "bg-warning/15 text-warning" : "bg-success/15 text-success"}`}>
+                    {t(item.paused || globalPaused ? "watchStandby" : "watchActive")}
+                  </span>
                   <p className="mt-1 text-xs text-muted">
                     {t("lastChecked")}:{" "}
                     {item.lastChecked
                       ? item.lastChecked.replace("T", " ").slice(0, 16)
                       : "—"}
                   </p>
+                  {item.outputDir ? <p className="mt-2 flex items-start gap-2 text-xs text-muted" title={item.outputDir}><Folder size={13} className="mt-0.5 shrink-0" /><span className="break-all">{item.outputDir}</span></p> : null}
                 </div>
                 <button
                   type="button"
-                  className="rounded-md p-1 text-danger hover:bg-surface"
+                  className="rounded-md p-2 text-danger hover:bg-surface"
                   onClick={() => onRemove(item.id)}
                   aria-label={t("unwatchPlaylist")}
+                  title={t("unwatchPlaylist")}
                 >
                   <Trash2 size={14} />
                 </button>
               </div>
+              <button type="button" onClick={() => onTogglePaused(item.id, !item.paused)} className="mt-3 inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs">
+                {item.paused ? <Play size={14} /> : <Pause size={14} />}
+                {t(item.paused ? "resumeWatch" : "pauseWatch")}
+              </button>
               <div className="mt-3 flex items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-1.5 text-xs text-muted">
                   <Bell size={12} />

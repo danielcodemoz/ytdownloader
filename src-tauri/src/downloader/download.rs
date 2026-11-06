@@ -417,6 +417,7 @@ mod tests {
             downloaded_bytes: 0,
             total_bytes: None,
             output_path: None,
+            output_dir: None,
             error: Some("Private video".into()),
             technical_details: None,
             started_at: None,

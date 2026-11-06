@@ -117,6 +117,9 @@ export default function App() {
   const [watchAdding, setWatchAdding] = useState(false);
   const [watchError, setWatchError] = useState<string | null>(null);
   const [watchNotice, setWatchNotice] = useState<WatchNotice | null>(null);
+  const [watchesPaused, setWatchesPaused] = useState(false);
+  const [watchToRemove, setWatchToRemove] = useState<string | null>(null);
+  const [watchRemoving, setWatchRemoving] = useState(false);
   const [ytdlpUpdatedOpen, setYtdlpUpdatedOpen] = useState(false);
   const [ytdlpUpdatedVersion, setYtdlpUpdatedVersion] = useState<string | null>(
     null,
@@ -234,15 +237,17 @@ export default function App() {
         setQuality(loaded.defaultQuality);
         applyTheme(loaded.theme);
         document.documentElement.lang = loaded.language;
-        const [queue, bins, watches, planned] = await Promise.all([
+        const [queue, bins, watches, planned, paused] = await Promise.all([
           api.getQueue(),
           api.getBinaryVersions(),
           api.listWatchedPlaylists().catch(() => []),
           api.listSchedules().catch(() => []),
+          api.getWatchPaused(),
         ]);
         if (cancelled) return;
         setTasks(queue);
         setWatched(watches);
+        setWatchesPaused(paused);
         setSchedules(planned);
         void api.getDownloadStats().then(setStats).catch(() => undefined);
         // Silent check: never blocks or errors on startup.
@@ -682,6 +687,7 @@ export default function App() {
     } else if (view === "watch") {
       setWatchError(null);
       void api.listWatchedPlaylists().then(setWatched);
+      void api.getWatchPaused().then(setWatchesPaused).catch((err) => setWatchError(String(err)));
     } else if (view === "settings") {
       setDraftSettings(settings);
       setSettingsStatus(null);
@@ -714,7 +720,7 @@ export default function App() {
         );
       case "downloads":
         return (
-          <div className="flex flex-1 flex-col overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="border-b border-border bg-surface px-6 py-4">
               <h2 className="text-xl font-semibold text-text">{t("downloads")}</h2>
             </div>
@@ -865,6 +871,7 @@ export default function App() {
         return (
           <WatchView
             items={watched}
+            globalPaused={watchesPaused}
             checking={watchChecking}
             adding={watchAdding}
             error={watchError}
@@ -913,26 +920,34 @@ export default function App() {
               }
             }}
             onCheck={async () => {
+              setWatchError(null);
               setWatchChecking(true);
               try {
                 const notices = await api.checkWatchedPlaylists();
                 setWatched(await api.listWatchedPlaylists());
                 if (notices[0]) setWatchNotice(notices[0]);
+              } catch (err) {
+                setWatchError(String(err));
               } finally {
                 setWatchChecking(false);
               }
             }}
             onRemove={(id) => {
-              void api.unwatchPlaylist(id);
-              setWatched((current) => current.filter((item) => item.id !== id));
+              setWatchError(null);
+              setWatchToRemove(id);
             }}
             onToggleAuto={(id, enabled) => {
-              void api.setWatchAutoDownload(id, enabled);
-              setWatched((current) =>
+              void api.setWatchAutoDownload(id, enabled).then(() => setWatched((current) =>
                 current.map((item) =>
                   item.id === id ? { ...item, autoDownload: enabled } : item,
                 ),
-              );
+              )).catch((err) => setWatchError(String(err)));
+            }}
+            onTogglePaused={(id, paused) => {
+              void api.setWatchPaused(id, paused).then(() => setWatched((current) => current.map((item) => item.id === id ? { ...item, paused } : item))).catch((err) => setWatchError(String(err)));
+            }}
+            onToggleGlobal={(paused) => {
+              void api.setWatchGlobalPaused(paused).then(() => setWatchesPaused(paused)).catch((err) => setWatchError(String(err)));
             }}
             t={t}
           />
@@ -1153,10 +1168,8 @@ export default function App() {
               group.find((video) => video.playlistTitle)?.playlistTitle || "Playlist";
             const already = watched.some((item) => item.id === playlistId);
             if (already) {
-              void api.unwatchPlaylist(playlistId);
-              setWatched((current) =>
-                current.filter((item) => item.id !== playlistId),
-              );
+              setWatchError(null);
+              setWatchToRemove(playlistId);
               return;
             }
             void api
@@ -1221,6 +1234,24 @@ export default function App() {
           }}
           t={t}
         />
+      ) : null}
+
+      {watchToRemove ? (
+        <Modal title={t("stopWatching")} onClose={() => { if (!watchRemoving) setWatchToRemove(null); }} widthClass="w-[440px]" footer={
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" disabled={watchRemoving} onClick={() => setWatchToRemove(null)} className="rounded-md border border-border px-4 py-2 text-sm">{t("cancel")}</button>
+            <button type="button" disabled={watchRemoving} onClick={() => {
+              setWatchRemoving(true);
+              void api.unwatchPlaylist(watchToRemove).then(() => {
+                setWatched((current) => current.filter((item) => item.id !== watchToRemove));
+                setWatchToRemove(null);
+              }).catch((err) => setWatchError(String(err))).finally(() => setWatchRemoving(false));
+            }} className="rounded-md bg-danger px-4 py-2 text-sm text-white disabled:opacity-50">{t("stopWatching")}</button>
+          </div>
+        }>
+          <p className="text-sm">{t("confirmWatchStop", { title: watched.find((item) => item.id === watchToRemove)?.title ?? "" })}</p>
+          {watchError ? <p role="alert" className="mt-3 text-sm text-danger">{watchError}</p> : null}
+        </Modal>
       ) : null}
 
       {ytdlpUpdatedOpen ? (

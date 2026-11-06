@@ -75,6 +75,11 @@ export const api = {
     invokeCmd<void>("unwatch_playlist", { playlistId }),
   setWatchAutoDownload: (playlistId: string, enabled: boolean) =>
     invokeCmd<void>("set_watch_auto_download", { playlistId, enabled }),
+  getWatchPaused: () => invokeCmd<boolean>("get_watch_paused"),
+  setWatchPaused: (playlistId: string, paused: boolean) =>
+    invokeCmd<void>("set_watch_paused", { playlistId, paused }),
+  setWatchGlobalPaused: (paused: boolean) =>
+    invokeCmd<void>("set_watch_global_paused", { paused }),
   checkWatchedPlaylists: () =>
     invokeCmd<WatchNotice[]>("check_watched_playlists"),
   listSchedules: () => invokeCmd<ScheduledDownload[]>("list_schedules"),
@@ -98,6 +103,7 @@ export const api = {
   toolsCancelJob: (jobId: string) =>
     invokeCmd<void>("tools_cancel_job", { jobId }),
   ffmpegListJobs: () => invokeCmd<FFmpegJob[]>("ffmpeg_list_jobs"),
+  ffmpegClearJobs: () => invokeCmd<FFmpegJob[]>("ffmpeg_clear_jobs"),
   ffmpegRemoveJob: (jobId: string) =>
     invokeCmd<void>("ffmpeg_remove_job", { jobId }),
   chooseFile: (options: {
@@ -112,6 +118,7 @@ export const api = {
     title: string;
     defaultPath?: string;
     filters?: { name: string; extensions: string[] }[];
+    textContents?: string;
   }) => invokeCmd<string | null>("save_file", options),
   getDownloadStats: () => invokeCmd<DownloadStats>("get_download_stats"),
   appCheckUpdate: () => invokeCmd<AppUpdateInfo>("app_check_update"),

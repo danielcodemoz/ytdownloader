@@ -87,6 +87,8 @@ pub struct DownloadTask {
     pub downloaded_bytes: u64,
     pub total_bytes: Option<u64>,
     pub output_path: Option<String>,
+    #[serde(default)]
+    pub output_dir: Option<String>,
     pub error: Option<String>,
     pub technical_details: Option<String>,
     pub started_at: Option<String>,
@@ -150,7 +152,7 @@ fn default_true() -> bool {
 }
 
 fn default_glow_width() -> String {
-    "medium".into()
+    "thick".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -207,6 +209,10 @@ pub struct WatchedPlaylist {
     pub format: String,
     pub quality: String,
     pub last_checked: Option<String>,
+    #[serde(default)]
+    pub output_dir: Option<String>,
+    #[serde(default)]
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

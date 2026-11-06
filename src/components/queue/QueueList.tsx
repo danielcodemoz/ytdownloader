@@ -49,8 +49,8 @@ export function QueueList({
   );
 
   return (
-    <section className="mx-auto flex w-full max-w-4xl flex-1 flex-col overflow-hidden px-6 pb-6">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden px-6 py-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
         <p className="text-sm text-muted">
           {t("summaryCompleted", { completed })}
           {failed ? ` · ${t("summaryFailed", { failed })}` : ""}

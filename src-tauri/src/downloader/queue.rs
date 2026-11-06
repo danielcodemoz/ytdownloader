@@ -54,6 +54,10 @@ impl DownloadManager {
     }
 
     pub fn enqueue(&self, request: StartDownloadsRequest) -> Vec<DownloadTask> {
+        // Resolve watch destinations before locking the queue. The watch store
+        // retains the first directory even if settings or playlist titles change.
+        let watched = crate::watch::load_watched(&self.app);
+        let settings = crate::settings::load_settings(&self.app);
         let mut created = Vec::new();
         {
             let mut inner = self.inner.lock().unwrap();
@@ -69,7 +73,11 @@ impl DownloadManager {
                 ) {
                     continue;
                 }
-                let task = task_from_video(&video, &request.format, &request.quality);
+                let mut task = task_from_video(&video, &request.format, &request.quality);
+                task.output_dir = watched.iter()
+                    .find(|item| Some(item.id.as_str()) == video.playlist_id.as_deref())
+                    .and_then(|item| item.output_dir.clone())
+                    .or_else(|| Some(crate::downloader::output::expected_output_dir(&settings, &task).to_string_lossy().into_owned()));
                 inner
                     .cancel
                     .insert(task.id.clone(), Arc::new(AtomicBool::new(false)));
@@ -362,6 +370,7 @@ fn task_from_video(video: &VideoItem, format: &str, quality: &str) -> DownloadTa
         downloaded_bytes: 0,
         total_bytes: None,
         output_path: None,
+        output_dir: None,
         error: None,
         technical_details: None,
         started_at: Some(Local::now().to_rfc3339()),
@@ -415,6 +424,7 @@ mod tests {
             downloaded_bytes: 0,
             total_bytes: None,
             output_path: None,
+            output_dir: None,
             error: None,
             technical_details: None,
             started_at: None,

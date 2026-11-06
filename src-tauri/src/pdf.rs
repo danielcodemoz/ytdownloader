@@ -133,13 +133,16 @@ pub fn render_history_pdf(items: &[HistoryItem]) -> Result<Vec<u8>, AppError> {
 fn draw_page_chrome(ops: &mut Vec<u8>, page: usize, total: usize, exported: &str) -> f32 {
     fill_rect(ops, 0.0, PAGE_H - 78.0, PAGE_W, 78.0, 0.77, 0.27, 0.24);
     fill_rect(ops, 0.0, PAGE_H - 82.0, PAGE_W, 4.0, 0.17, 0.15, 0.13);
+    // Compact vector version of AppLogo's download mark; crisp at any PDF scale.
+    fill_rect(ops, MARGIN, PAGE_H - 44.0, 28.0, 28.0, 0.91, 0.37, 0.33);
+    ops.extend_from_slice(b"q 1 1 1 RG 2 w 1 J 1 j\n50 821 m 50 808 l\n45 813 m 50 808 l 55 813 l\n42 807 m 42 802 l 58 802 l 58 807 l S Q\n");
     text_colored(
         ops,
         "F2",
         20.0,
-        MARGIN,
+        MARGIN + 40.0,
         PAGE_H - 32.0,
-        "YouTube Videos Report",
+        "ytDownloader Videos Report",
         1.0,
         1.0,
         1.0,
@@ -540,7 +543,8 @@ mod tests {
         .unwrap();
         let text = String::from_utf8_lossy(&pdf);
         assert!(text.contains("DOWNLOADED"));
-        assert!(text.contains("YouTube Videos Report"));
+        assert!(text.contains("ytDownloader Videos Report"));
+        assert!(text.contains("50 821 m 50 808 l")); // AppLogo download mark
         assert!(text.contains("15/08/2026 10:00"));
         assert!(text.contains("%PDF-1.4"));
     }
