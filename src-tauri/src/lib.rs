@@ -47,9 +47,16 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             app.manage(LogStore::new());
+            // Consolidate a split yt-dlp install (updated file in the identifier
+            // folder, old bundled file next to the exe) before the window opens.
+            if let Err(error) = binaries::resolve_ytdlp(app.handle()) {
+                logging::log(app.handle(), "warn", &error.user_message());
+            }
             let settings = settings::load_settings(app.handle());
-            let manager =
-                downloader::queue::DownloadManager::new(app.handle().clone(), settings.parallel_downloads);
+            let manager = downloader::queue::DownloadManager::new(
+                app.handle().clone(),
+                settings.parallel_downloads,
+            );
             let tools = Arc::new(tools_manager::ToolsManager::new());
             watch::spawn_watch_loop(app.handle().clone(), manager.clone());
             schedule::spawn_schedule_loop(app.handle().clone(), manager.clone());

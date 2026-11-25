@@ -261,21 +261,32 @@ pub async fn update_ytdlp(app: AppHandle) -> Result<String, String> {
         .bytes()
         .await
         .map_err(|e| e.to_string())?;
-    if bytes.len() < 1_000_000 {
+    if (bytes.len() as u64) < crate::binaries::YTDLP_MIN_BYTES {
         return Err("The yt-dlp download did not complete successfully.".into());
     }
-    let dest = ytdlp_managed_path(&app).or_else(|_| resolve_ytdlp(&app)).map_err(err)?;
-    atomic_replace(&dest, &bytes).map_err(err)?;
-    let mut version = "updated".to_string();
-    if let Ok(ffmpeg) = crate::binaries::resolve_ffmpeg(&app) {
-        let runner = YtDlpRunner::new(dest.clone(), ffmpeg);
-        if let Ok((stdout, stderr, _)) = runner.run_collect(vec!["--version".into()]).await {
-            version = crate::binaries::first_version_line(&stdout)
-                .or_else(|| crate::binaries::first_version_line(&stderr))
-                .unwrap_or(version);
+    // The managed path is the only file downloads will prefer after this
+    // write. Do not fall back to resolve_ytdlp(): that used to save the new
+    // binary in a different folder from the one the runner launched.
+    let dest = ytdlp_managed_path(&app).map_err(err)?;
+    let app_for_verify = app.clone();
+    let dest_for_verify = dest.clone();
+    let replaced = tokio::task::spawn_blocking(move || {
+        let backup = crate::binaries::replace_executable(&dest_for_verify, &bytes).map_err(err)?;
+        match crate::binaries::confirm_ytdlp_update(&app_for_verify, &dest_for_verify) {
+            Ok(version) => {
+                crate::binaries::commit_executable_replace(backup);
+                Ok(version)
+            }
+            Err(error) => {
+                crate::binaries::rollback_executable_replace(&dest_for_verify, backup);
+                crate::binaries::invalidate_ytdlp_resolution();
+                Err(err(error))
+            }
         }
-    }
-    Ok(version)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    replaced
 }
 
 #[tauri::command]
@@ -372,7 +383,9 @@ pub async fn check_watched_playlists(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<WatchNotice>, String> {
-    watch::check_watched(&app, &state.manager).await.map_err(err)
+    watch::check_watched(&app, &state.manager)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -447,9 +460,7 @@ pub fn open_file(app: AppHandle, path: String) -> Result<(), String> {
 pub fn open_folder(app: AppHandle, path: String) -> Result<(), String> {
     let file = PathBuf::from(&path);
     let target = if file.is_file() {
-        file.parent()
-            .map(Path::to_path_buf)
-            .unwrap_or(file)
+        file.parent().map(Path::to_path_buf).unwrap_or(file)
     } else {
         file
     };
@@ -460,10 +471,7 @@ pub fn open_folder(app: AppHandle, path: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn open_app_data_folder(app: AppHandle) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     app.opener()
         .open_path(dir.to_string_lossy().to_string(), None::<&str>)
@@ -480,38 +488,6 @@ pub fn get_logs(app: AppHandle) -> Result<Vec<LogEntry>, String> {
 
 fn normalize_ver(value: &str) -> String {
     value.trim().trim_start_matches('v').to_string()
-}
-
-fn atomic_replace(dest: &Path, bytes: &[u8]) -> Result<(), AppError> {
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = dest.with_extension("exe.new");
-    let bak = dest.with_extension("exe.bak");
-    std::fs::write(&tmp, bytes)?;
-    let meta = std::fs::metadata(&tmp)?;
-    if meta.len() < 1_000_000 {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(AppError::Message(
-            "The yt-dlp download did not complete successfully.".into(),
-        ));
-    }
-    if dest.exists() {
-        std::fs::rename(dest, &bak)?;
-    }
-    match std::fs::rename(&tmp, dest) {
-        Ok(()) => {
-            let _ = std::fs::remove_file(&bak);
-            Ok(())
-        }
-        Err(error) => {
-            if bak.exists() {
-                let _ = std::fs::rename(&bak, dest);
-            }
-            let _ = std::fs::remove_file(&tmp);
-            Err(error.into())
-        }
-    }
 }
 
 #[tauri::command]

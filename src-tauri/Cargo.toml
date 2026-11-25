@@ -1,6 +1,6 @@
 [package]
 name = "ytdownloader"
-version = "1.2.0"
+version = "1.2.1"
 description = "Lightweight desktop YouTube video downloader"
 authors = ["ytDownloader"]
 edition = "2021"

@@ -1045,7 +1045,7 @@ export default function App() {
         queueCount={tasks.length}
         watchCount={watched.length}
         scheduleCount={schedules.filter((item) => item.status === "pending").length}
-        appVersion={versions?.appVersion ?? "1.2.0"}
+        appVersion={versions?.appVersion ?? "1.2.1"}
         theme={resolvedTheme(settings?.theme ?? "dark")}
         onToggleTheme={() => {
           if (!settings) return;
