@@ -4,7 +4,7 @@ Lightweight Windows desktop downloader built with Tauri v2, React and Rust, with
 
 Website and installers: https://youtubedownloader.danielpro.dev
 
-## Features (v1.2.0)
+## Features (v1.2.1)
 
 ### Downloads
 - **One paste box:** paste a link (Ctrl+V), press Enter, pick videos, download. Shift+Enter adds more links.
@@ -92,7 +92,7 @@ The updater only installs files signed with your key. **Never commit the private
    ```powershell
    npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'
    ```
-   The signed output goes to `src-tauri/target/release/bundle/nsis/` as `ytDownloader_1.2.0_x64-setup.exe` and `ytDownloader_1.2.0_x64-setup.exe.sig`.
+   The signed output goes to `src-tauri/target/release/bundle/nsis/` as `ytDownloader_1.2.1_x64-setup.exe` and `ytDownloader_1.2.1_x64-setup.exe.sig`.
 4. **Publish.**
    - Upload the installer to `/download/` on the site.
    - Fill `updates/latest.json` (the template is in the site repo): set `version`, `notes` and `pub_date`, set `platforms.windows-x86_64.url` to the installer URL, and set `platforms.windows-x86_64.signature` to the **text inside** the `.sig` file.
