@@ -1,0 +1,46 @@
+# Validation only. No deployment, production database or production secret.
+name: Portfolio validation
+on:
+  push:
+    branches: ['codex/portfolio-validation-hold-20261206']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: portfolio-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validation:
+    name: ytdownloader application validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      COMPOSE_PROJECT_NAME: portfolio-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Refuse checkout-local credentials
+        run: |
+          set -euo pipefail
+          for f in .env .env.local .env.production config/config.local.php; do
+            test ! -e "$f" || { echo "Unexpected local configuration: $f"; exit 1; }
+          done
+          # The runner is disposable; no production config or volumes are attached.
+      - name: Install locked development dependencies
+        run: |
+          npm ci
+      - name: Validate without external network, release or deploy
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            exec runuser -u "$1" -- env -i PATH="$2" HOME="$3" CI=true APP_ENV=test bash -euc "$4"
+          ' -- "$USER" "$PATH" "$HOME" 'npm test && npm run build'
