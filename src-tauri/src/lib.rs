@@ -45,6 +45,10 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--autostart"]),
+        ))
         .setup(|app| {
             app.manage(LogStore::new());
             // Consolidate a split yt-dlp install (updated file in the identifier
@@ -64,6 +68,13 @@ pub fn run() {
             app.manage(AppState { manager, tools });
             let _ = settings::app_temp_dir(app.handle());
             setup_tray(app.handle())?;
+            notify::apply_window_icon(app.handle());
+            sync_autostart(app.handle(), settings.launch_at_startup);
+            if std::env::args().any(|arg| arg == "--autostart") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
             if let Err(error) = hotkeys::apply(app.handle(), &settings) {
                 logging::log(app.handle(), "warn", &error);
             }
@@ -108,6 +119,7 @@ pub fn run() {
             commands::cancel_schedule,
             commands::remove_schedule,
             commands::export_link_list,
+            commands::copy_text,
             commands::open_file,
             commands::open_folder,
             commands::open_app_data_folder,
@@ -214,6 +226,27 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
 
 pub fn show_notification(app: &tauri::AppHandle, title: &str, body: &str) {
     notify::show_notification(app, title, body);
+}
+
+pub(crate) fn sync_autostart(app: &tauri::AppHandle, enabled: bool) {
+    use tauri_plugin_autostart::ManagerExt;
+    let auto = app.autolaunch();
+    let result = if enabled { auto.enable() } else { auto.disable() };
+    if let Err(error) = result {
+        logging::log(app, "warn", &format!("autostart: {error}"));
+    }
+}
+
+/// Keep the process alive across sign-out: tray on close, and launch at startup.
+pub(crate) fn enable_stay_alert(app: &tauri::AppHandle) {
+    let mut settings = settings::load_settings(app);
+    if !settings.launch_at_startup {
+        settings.launch_at_startup = true;
+        if let Err(error) = settings::save_settings(app, &settings) {
+            logging::log(app, "warn", &error.user_message());
+        }
+    }
+    sync_autostart(app, true);
 }
 
 fn load_dev_env() {

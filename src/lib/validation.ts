@@ -72,12 +72,49 @@ export function playlistWatchUrl(value: string): string | null {
   return null;
 }
 
+export function isChannelUrl(value: string): boolean {
+  const parsed = tryParseUrl(value);
+  if (!parsed || !isYouTubeUrl(value)) return false;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  const head = parts[0]?.toLowerCase() ?? "";
+  return (
+    head.startsWith("@") ||
+    head === "channel" ||
+    head === "c" ||
+    head === "user"
+  );
+}
+
+/** Channel links are stored as the uploads tab so only new videos are listed. */
+export function channelWatchUrl(value: string): string | null {
+  const parsed = tryParseUrl(value.trim());
+  if (!parsed || !isChannelUrl(value.trim())) return null;
+  const parts = parsed.pathname.split("/").filter(Boolean);
+  const head = parts[0] ?? "";
+  if (head.startsWith("@")) {
+    return `https://www.youtube.com/${head}/videos`;
+  }
+  if (parts.length >= 2 && ["channel", "c", "user"].includes(head.toLowerCase())) {
+    return `https://www.youtube.com/${head.toLowerCase()}/${parts[1]}/videos`;
+  }
+  return null;
+}
+
+export function watchableUrl(value: string): string | null {
+  return channelWatchUrl(value) || playlistWatchUrl(value);
+}
+
 export function isPlaylistUrl(value: string): boolean {
   const parsed = tryParseUrl(value);
   if (!parsed || !isYouTubeUrl(value)) return false;
   const path = parsed.pathname.toLowerCase();
   if (path.includes("/playlist") || path.includes("/watch_videos")) return true;
-  if (path.includes("/channel/") || path.includes("/c/") || path.startsWith("/@")) {
+  if (
+    path.includes("/channel/") ||
+    path.includes("/c/") ||
+    path.includes("/user/") ||
+    path.startsWith("/@")
+  ) {
     return true;
   }
   return isEnumerablePlaylistId(parsed.searchParams.get("list"));

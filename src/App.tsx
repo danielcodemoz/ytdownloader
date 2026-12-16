@@ -34,7 +34,7 @@ import {
   extractVideoId,
   mergeClipboardUrls,
   parseInput,
-  playlistWatchUrl,
+  watchableUrl,
   thumbnailFromId,
   tryParseUrl,
 } from "./lib/validation";
@@ -574,6 +574,9 @@ export default function App() {
       setSchedules(await api.listSchedules());
       setScheduleStatus(t("scheduleSaved"));
       setCurrentView("schedule");
+      const saved = await api.getSettings();
+      setSettings(saved);
+      setDraftSettings(saved);
     } catch (err) {
       setScheduleError(
         typeof err === "string"
@@ -582,6 +585,53 @@ export default function App() {
             ? err.message
             : t("scheduleNeedTime"),
       );
+    }
+  }
+
+  async function scheduleFromLinks(
+    raw: string,
+    localValue: string,
+    folder: string | null,
+    stayAlert: boolean,
+  ): Promise<boolean> {
+    const parsed = parseInput(raw);
+    if (!parsed.urls.length) {
+      setScheduleError(t("scheduleNeedLinks"));
+      return false;
+    }
+    const starts = new Date(localValue);
+    if (Number.isNaN(starts.getTime()) || starts.getTime() <= Date.now()) {
+      setScheduleError(t("scheduleNeedTime"));
+      return false;
+    }
+    try {
+      await api.createSchedule({
+        videos: [],
+        urls: parsed.urls.map((url) => watchableUrl(url) || url),
+        format,
+        quality,
+        startsAt: starts.toISOString(),
+        outputDirectory: folder,
+        stayAlert,
+      });
+      setScheduleError(null);
+      setSchedules(await api.listSchedules());
+      setScheduleStatus(t("scheduleSaved"));
+      if (stayAlert) {
+        const saved = await api.getSettings();
+        setSettings(saved);
+        setDraftSettings(saved);
+      }
+      return true;
+    } catch (err) {
+      setScheduleError(
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : t("scheduleNeedLinks"),
+      );
+      return false;
     }
   }
 
@@ -850,7 +900,13 @@ export default function App() {
           <ScheduleView
             items={schedules}
             status={scheduleStatus}
+            error={scheduleError}
+            defaultFolder={settings.downloadDirectory}
             onClose={() => setCurrentView("home")}
+            onCreate={(links, when, folder, stayAlert) =>
+              scheduleFromLinks(links, when, folder, stayAlert)
+            }
+            onBrowseFolder={() => api.chooseDownloadDirectory()}
             onCancel={(id) => {
               void api.cancelSchedule(id);
               setSchedules((current) =>
@@ -863,7 +919,17 @@ export default function App() {
               void api.removeSchedule(id);
               setSchedules((current) => current.filter((item) => item.id !== id));
             }}
-            onExport={(item) => void exportSelectedLinks(item.videos)}
+            onExport={(item) => {
+              if (item.videos.length) {
+                void exportSelectedLinks(item.videos);
+                return;
+              }
+              const urls = item.urls ?? [];
+              if (!urls.length) return;
+              void api.exportLinkList(urls).then((path) => {
+                if (path) setScheduleStatus(t("linksExported"));
+              });
+            }}
             t={t}
           />
         );
@@ -875,10 +941,12 @@ export default function App() {
             checking={watchChecking}
             adding={watchAdding}
             error={watchError}
+            defaultFolder={settings.downloadDirectory}
+            onBrowseFolder={() => api.chooseDownloadDirectory()}
             onClose={() => setCurrentView("home")}
-            onAdd={async (url, autoDownload) => {
+            onAdd={async (url, autoDownload, folder, stayAlert) => {
               setWatchError(null);
-              const playlistUrl = playlistWatchUrl(url);
+              const playlistUrl = watchableUrl(url);
               if (!playlistUrl) {
                 setWatchError(t("notAPlaylist"));
                 return;
@@ -902,11 +970,18 @@ export default function App() {
                   autoDownload,
                   format,
                   quality,
+                  outputDir: folder || null,
+                  stayAlert,
                 });
                 setWatched((current) => [
                   ...current.filter((item) => item.id !== saved.id),
                   saved,
                 ]);
+                if (stayAlert) {
+                  const next = await api.getSettings();
+                  setSettings(next);
+                  setDraftSettings(next);
+                }
               } catch (err) {
                 setWatchError(
                   typeof err === "string"
@@ -1045,7 +1120,7 @@ export default function App() {
         queueCount={tasks.length}
         watchCount={watched.length}
         scheduleCount={schedules.filter((item) => item.status === "pending").length}
-        appVersion={versions?.appVersion ?? "1.2.1"}
+        appVersion={versions?.appVersion ?? "1.3.0"}
         theme={resolvedTheme(settings?.theme ?? "dark")}
         onToggleTheme={() => {
           if (!settings) return;

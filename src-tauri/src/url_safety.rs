@@ -157,6 +157,7 @@ pub fn is_playlist_url(input: &str) -> bool {
         || path.contains("/watch_videos")
         || path.contains("/channel/")
         || path.contains("/c/")
+        || path.contains("/user/")
         || path.starts_with("/@")
     {
         return true;
@@ -299,6 +300,20 @@ mod tests {
         assert!(!is_playlist_url(
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDmix"
         ));
+        assert!(is_playlist_url("https://www.youtube.com/@SomeChannel"));
+        assert!(is_playlist_url(
+            "https://www.youtube.com/@SomeChannel/videos"
+        ));
+        assert!(is_playlist_url(
+            "https://www.youtube.com/channel/UCxxxxxxxxxxxxxxxxxxxxxx"
+        ));
+        assert!(is_playlist_url(
+            "https://www.youtube.com/user/SomeUser/videos"
+        ));
+        assert_eq!(
+            canonical_youtube_url("https://www.youtube.com/@SomeChannel/videos"),
+            "https://www.youtube.com/@SomeChannel/videos"
+        );
         assert_eq!(
             canonical_youtube_url(
                 "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLtest&index=3"

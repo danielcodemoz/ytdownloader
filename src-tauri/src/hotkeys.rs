@@ -87,6 +87,7 @@ async fn download_clipboard(app: AppHandle, audio: bool) {
         videos,
         format,
         quality,
+        output_directory: None,
     });
     let _ = app.emit("downloads://queued", queued.len());
     let kind = if audio { "audio" } else { "video" };

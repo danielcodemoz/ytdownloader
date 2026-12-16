@@ -95,11 +95,13 @@ pub struct DownloadTask {
     pub completed_at: Option<String>,
     #[serde(default)]
     pub audio_language: Option<String>,
-    #[serde(skip)]
+    /// Kept on the task so a restarted queue still files playlist videos
+    /// into their own folder. The UI may ignore these fields.
+    #[serde(default)]
     pub playlist_id: Option<String>,
-    #[serde(skip)]
+    #[serde(default)]
     pub playlist_title: Option<String>,
-    #[serde(skip)]
+    #[serde(default)]
     pub playlist_index: Option<i64>,
 }
 
@@ -145,6 +147,9 @@ pub struct AppSettings {
     pub card_glow: bool,
     #[serde(default = "default_glow_width")]
     pub card_glow_width: String,
+    /// Register ytDownloader to launch at Windows sign-in, minimized to the tray.
+    #[serde(default)]
+    pub launch_at_startup: bool,
 }
 
 fn default_true() -> bool {
@@ -233,6 +238,11 @@ pub struct WatchPlaylistRequest {
     pub auto_download: bool,
     pub format: String,
     pub quality: String,
+    /// Folder that receives every new video from this channel or playlist.
+    #[serde(default)]
+    pub output_dir: Option<String>,
+    #[serde(default)]
+    pub stay_alert: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,6 +275,9 @@ pub struct StartDownloadsRequest {
     pub videos: Vec<VideoItem>,
     pub format: String,
     pub quality: String,
+    /// When set, singles land here and each playlist gets a subfolder.
+    #[serde(default)]
+    pub output_directory: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -274,6 +287,7 @@ pub enum ScheduleStatus {
     Running,
     Completed,
     Cancelled,
+    Failed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -283,9 +297,17 @@ pub struct ScheduledDownload {
     pub starts_at: String,
     pub format: String,
     pub quality: String,
+    #[serde(default)]
     pub videos: Vec<VideoItem>,
+    /// Links to resolve when the scheduled time arrives.
+    #[serde(default)]
+    pub urls: Vec<String>,
+    #[serde(default)]
+    pub output_directory: Option<String>,
     pub status: ScheduleStatus,
     pub created_at: String,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,7 +316,15 @@ pub struct CreateScheduleRequest {
     pub starts_at: String,
     pub format: String,
     pub quality: String,
+    #[serde(default)]
     pub videos: Vec<VideoItem>,
+    #[serde(default)]
+    pub urls: Vec<String>,
+    #[serde(default)]
+    pub output_directory: Option<String>,
+    /// Turn on tray + Windows startup so the job still runs after a reboot.
+    #[serde(default)]
+    pub stay_alert: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

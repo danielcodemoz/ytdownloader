@@ -91,6 +91,7 @@ export const api = {
     invokeCmd<void>("remove_schedule", { scheduleId }),
   exportLinkList: (urls: string[]) =>
     invokeCmd<string | null>("export_link_list", { urls }),
+  copyText: (text: string) => invokeCmd<void>("copy_text", { text }),
   openFile: (path: string) => invokeCmd<void>("open_file", { path }),
   openFolder: (path: string) => invokeCmd<void>("open_folder", { path }),
   openAppDataFolder: () => invokeCmd<void>("open_app_data_folder"),

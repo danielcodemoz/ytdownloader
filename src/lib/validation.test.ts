@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   buildWatchVideosUrl,
+  channelWatchUrl,
   extractVideoId,
+  isChannelUrl,
   isPlaylistUrl,
   isYouTubeUrl,
   mergeClipboardUrls,
@@ -10,6 +12,7 @@ import {
   tryParseUrl,
   videoIdsFromUrls,
   videoIdsFromWatchVideosUrl,
+  watchableUrl,
 } from "./validation";
 
 describe("YouTube URL handling", () => {
@@ -23,6 +26,23 @@ describe("YouTube URL handling", () => {
 
   it("accepts Shorts URLs", () => {
     expect(isYouTubeUrl("https://www.youtube.com/shorts/abc123XYZ-_")).toBe(true);
+  });
+
+  it("normalizes channel links onto the videos tab", () => {
+    expect(isChannelUrl("https://www.youtube.com/@SomeChannel")).toBe(true);
+    expect(isChannelUrl("https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv")).toBe(true);
+    expect(isChannelUrl("https://www.youtube.com/user/SomeUser/videos")).toBe(true);
+    expect(isChannelUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toBe(false);
+    expect(channelWatchUrl("https://www.youtube.com/@SomeChannel/shorts")).toBe(
+      "https://www.youtube.com/@SomeChannel/videos",
+    );
+    expect(channelWatchUrl("https://www.youtube.com/c/Name")).toBe(
+      "https://www.youtube.com/c/Name/videos",
+    );
+    expect(watchableUrl("https://www.youtube.com/playlist?list=PLtest123")).toBe(
+      "https://www.youtube.com/playlist?list=PLtest123",
+    );
+    expect(isPlaylistUrl("https://www.youtube.com/user/SomeUser")).toBe(true);
   });
 
   it("detects playlist URLs", () => {

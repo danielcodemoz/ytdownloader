@@ -30,6 +30,19 @@ static PENDING: Mutex<Pending> = Mutex::new(Pending {
     flush_scheduled: false,
 });
 
+pub fn apply_window_icon(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if let Some(icon) = app.default_window_icon() {
+        let _ = window.set_icon(icon.clone());
+    }
+    #[cfg(windows)]
+    if let Some(hwnd) = window_hwnd(&window) {
+        pin_taskbar_icon(hwnd);
+    }
+}
+
 pub fn register_app_identity() {
     #[cfg(windows)]
     {
@@ -160,5 +173,109 @@ fn set_process_aumid(id: &str) {
         .collect();
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
+}
+
+#[cfg(windows)]
+fn window_hwnd(window: &tauri::WebviewWindow) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = window.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(win) => Some(win.hwnd.get() as isize),
+        _ => None,
+    }
+}
+
+/// An explicit AppUserModelID makes Windows take the taskbar icon from a
+/// shortcut. Point that shortcut at the exe icon so the button is not blank.
+#[cfg(windows)]
+fn pin_taskbar_icon(hwnd: isize) {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    #[repr(C)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+    #[repr(C)]
+    struct PropertyKey {
+        fmtid: Guid,
+        pid: u32,
+    }
+    #[repr(C)]
+    struct PropVariant {
+        vt: u16,
+        reserved1: u16,
+        reserved2: u16,
+        reserved3: u16,
+        data: *const u16,
+        rest: u64,
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetPropertyStoreForWindow(
+            hwnd: isize,
+            riid: *const Guid,
+            ppv: *mut *mut c_void,
+        ) -> i32;
+    }
+
+    type SetValue =
+        unsafe extern "system" fn(*mut c_void, *const PropertyKey, *const PropVariant) -> i32;
+    type Commit = unsafe extern "system" fn(*mut c_void) -> i32;
+    type Release = unsafe extern "system" fn(*mut c_void) -> u32;
+
+    let iid = Guid {
+        data1: 0x886D_8EEB,
+        data2: 0x8CF2,
+        data3: 0x4446,
+        data4: [0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99],
+    };
+    let mut store: *mut c_void = std::ptr::null_mut();
+    let hr = unsafe { SHGetPropertyStoreForWindow(hwnd, &iid, &mut store) };
+    if hr < 0 || store.is_null() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        unsafe {
+            let release: Release = std::mem::transmute(*(*(store as *const *const usize)).add(2));
+            release(store);
+        }
+        return;
+    };
+    let icon = format!("{},0", exe.display());
+    let wide: Vec<u16> = OsStr::new(&icon)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let key = PropertyKey {
+        fmtid: Guid {
+            data1: 0x9F4C_2855,
+            data2: 0x9F79,
+            data3: 0x4B39,
+            data4: [0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3],
+        },
+        pid: 3,
+    };
+    let value = PropVariant {
+        vt: 31,
+        reserved1: 0,
+        reserved2: 0,
+        reserved3: 0,
+        data: wide.as_ptr(),
+        rest: 0,
+    };
+    unsafe {
+        let vtable = *(store as *const *const usize);
+        let set_value: SetValue = std::mem::transmute(*vtable.add(6));
+        let commit: Commit = std::mem::transmute(*vtable.add(7));
+        let release: Release = std::mem::transmute(*vtable.add(2));
+        let _ = set_value(store, &key, &value);
+        let _ = commit(store);
+        release(store);
     }
 }
