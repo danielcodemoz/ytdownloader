@@ -13,7 +13,9 @@ interface WatchViewProps {
   globalPaused: boolean;
   onClose: () => void;
   onCheck: () => void;
-  onAdd: (url: string, autoDownload: boolean) => void;
+  defaultFolder: string;
+  onBrowseFolder: () => Promise<string | null>;
+  onAdd: (url: string, autoDownload: boolean, folder: string, stayAlert: boolean) => void;
   onRemove: (id: string) => void;
   onToggleAuto: (id: string, enabled: boolean) => void;
   onTogglePaused: (id: string, paused: boolean) => void;
@@ -29,6 +31,8 @@ export function WatchView({
   globalPaused,
   onClose,
   onCheck,
+  defaultFolder,
+  onBrowseFolder,
   onAdd,
   onRemove,
   onToggleAuto,
@@ -37,7 +41,10 @@ export function WatchView({
   t,
 }: WatchViewProps) {
   const [url, setUrl] = useState("");
-  const [autoDownload, setAutoDownload] = useState(false);
+  const [autoDownload, setAutoDownload] = useState(true);
+  const [folder, setFolder] = useState("");
+  const [stayAlert, setStayAlert] = useState(true);
+  const chosenFolder = folder || defaultFolder;
 
   return (
     <Modal
@@ -69,7 +76,7 @@ export function WatchView({
         onSubmit={(event) => {
           event.preventDefault();
           if (!url.trim() || adding) return;
-          onAdd(url.trim(), autoDownload);
+          onAdd(url.trim(), autoDownload, chosenFolder, stayAlert);
           setUrl("");
         }}
       >
@@ -89,6 +96,41 @@ export function WatchView({
             {t("addPlaylist")}
           </button>
         </div>
+        <div className="text-xs text-muted">
+          {t("watchFolder")}
+          <div className="mt-1 flex gap-2">
+            <input
+              readOnly
+              value={chosenFolder}
+              title={chosenFolder}
+              className="h-10 min-w-0 flex-1 truncate rounded-md border border-border bg-surface-2 px-3 text-sm text-text"
+            />
+            <button
+              type="button"
+              className="inline-flex h-10 items-center rounded-md border border-border px-3 text-text"
+              onClick={() => {
+                void onBrowseFolder().then((path) => {
+                  if (path) setFolder(path);
+                });
+              }}
+            >
+              <Folder size={14} />
+            </button>
+          </div>
+          <p className="mt-1">{t("watchFolderHint")}</p>
+        </div>
+        <label className="flex items-start gap-2 text-xs text-muted">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={stayAlert}
+            onChange={(event) => setStayAlert(event.target.checked)}
+          />
+          <span>
+            <span className="text-text">{t("scheduleStayAlert")}</span>
+            <span className="mt-0.5 block">{t("scheduleStayAlertHint")}</span>
+          </span>
+        </label>
         <label className="flex items-center justify-between gap-3 text-xs text-muted">
           <span className="inline-flex items-center gap-1.5">
             <Bell size={12} />

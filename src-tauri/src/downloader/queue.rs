@@ -74,10 +74,20 @@ impl DownloadManager {
                     continue;
                 }
                 let mut task = task_from_video(&video, &request.format, &request.quality);
-                task.output_dir = watched.iter()
+                let watched_dir = watched
+                    .iter()
                     .find(|item| Some(item.id.as_str()) == video.playlist_id.as_deref())
-                    .and_then(|item| item.output_dir.clone())
-                    .or_else(|| Some(crate::downloader::output::expected_output_dir(&settings, &task).to_string_lossy().into_owned()));
+                    .and_then(|item| item.output_dir.as_deref());
+                task.output_dir = Some(
+                    crate::downloader::output::task_output_directory(
+                        &settings,
+                        &task,
+                        watched_dir,
+                        request.output_directory.as_deref(),
+                    )
+                    .to_string_lossy()
+                    .into_owned(),
+                );
                 inner
                     .cancel
                     .insert(task.id.clone(), Arc::new(AtomicBool::new(false)));

@@ -1,0 +1,48 @@
+# Builds a Windows installer and a draft GitHub Release with Tauri updater
+# artifacts (latest.json + .sig). Publish the draft for in-app updates to see it.
+#
+# Required repository secrets (never commit the key):
+#   TAURI_SIGNING_PRIVATE_KEY
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+# The private key must match plugins.updater.pubkey in src-tauri/tauri.conf.json.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Fetch yt-dlp and FFmpeg
+        run: powershell -ExecutionPolicy Bypass -File scripts/fetch-binaries.ps1
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and draft the GitHub release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: ytDownloader v__VERSION__
+          releaseBody: |
+            Install from inside ytDownloader (About → Check for updates), or from https://youtubedownloader.danielpro.dev
+          releaseDraft: true
+          prerelease: false

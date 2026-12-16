@@ -171,6 +171,14 @@ export function SettingsModal({
             onChange={(checked) => patch({ skipExisting: checked })}
           />
         </Row>
+        <Row label={t("launchAtStartup")}>
+          <Switch
+            label={t("launchAtStartup")}
+            checked={settings.launchAtStartup}
+            onChange={(checked) => patch({ launchAtStartup: checked })}
+          />
+        </Row>
+        <p className="-mt-2 mb-3 text-xs text-muted">{t("launchAtStartupHint")}</p>
         <Row label={t("createPlaylistFolder")}>
           <Switch
             label={t("createPlaylistFolder")}

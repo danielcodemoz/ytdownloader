@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -155,10 +156,17 @@ pub fn upsert_watch(
                     .map(|dir| dir.to_string_lossy().into_owned())
             })
         });
+    let chosen = request
+        .output_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+        .map(ToString::to_string);
     mutate_store(app, |store| {
         pin_missing_directories(app, store);
         if let Some(existing) = store.items.iter_mut().find(|item| item.id == request.id) {
-            // Re-adding never forgets videos, resets pause, or changes a pinned directory.
+            // Re-adding never forgets videos or resets pause.
+            // An explicit folder replaces the pinned one; a title change does not.
             for id in request.video_ids {
                 if !existing.seen_ids.contains(&id) {
                     existing.seen_ids.push(id);
@@ -169,11 +177,16 @@ pub fn upsert_watch(
             existing.auto_download = request.auto_download;
             existing.format = request.format;
             existing.quality = request.quality;
+            if let Some(dir) = chosen.clone() {
+                existing.output_dir = Some(dir);
+            }
             return existing.clone();
         }
         let entry = WatchedPlaylist {
-            output_dir: Some(previous_dir.unwrap_or_else(|| {
-                destination(&settings.download_directory, &request.title, &request.id)
+            output_dir: Some(chosen.clone().unwrap_or_else(|| {
+                previous_dir.unwrap_or_else(|| {
+                    destination(&settings.download_directory, &request.title, &request.id)
+                })
             })),
             id: request.id,
             title: request.title,
@@ -204,10 +217,24 @@ pub fn set_auto_download(app: &AppHandle, id: &str, enabled: bool) -> Result<(),
 
 // Merge into the latest record after awaiting metadata: a concurrent pause,
 // global pause or stop must take effect, and new watches must not be overwritten.
+fn fetched_video_ids(app: &AppHandle) -> HashSet<String> {
+    crate::history::load_history(app)
+        .into_iter()
+        .filter(|item| {
+            matches!(
+                item.status,
+                crate::models::DownloadStatus::Completed | crate::models::DownloadStatus::Skipped
+            )
+        })
+        .filter_map(|item| crate::url_safety::extract_video_id_str(&item.url))
+        .collect()
+}
+
 fn apply_result(
     store: &mut WatchStore,
     id: &str,
     result: Option<crate::models::AnalyzeResult>,
+    already_fetched: &HashSet<String>,
 ) -> Option<WatchNotice> {
     if store.paused {
         return None;
@@ -224,6 +251,10 @@ fn apply_result(
     let mut videos = Vec::new();
     for mut video in result.videos {
         if !video.available || playlist.seen_ids.contains(&video.id) {
+            continue;
+        }
+        if already_fetched.contains(&video.id) {
+            playlist.seen_ids.push(video.id.clone());
             continue;
         }
         playlist.seen_ids.push(video.id.clone());
@@ -269,7 +300,10 @@ pub async fn check_watched(
         let result = MetadataService::analyze(app, vec![snapshot.url], Vec::new())
             .await
             .ok();
-        let notice = mutate_store(app, |store| apply_result(store, &snapshot.id, result))?;
+        let fetched = fetched_video_ids(app);
+        let notice = mutate_store(app, |store| {
+            apply_result(store, &snapshot.id, result, &fetched)
+        })?;
         let Some(mut notice) = notice else {
             continue;
         };
@@ -278,6 +312,7 @@ pub async fn check_watched(
                 videos: notice.videos.clone(),
                 format: notice.playlist.format.clone(),
                 quality: notice.playlist.quality.clone(),
+                output_directory: None,
             });
             notice.auto_queued = !queued.is_empty();
         }
@@ -311,7 +346,7 @@ mod tests {
     use super::*;
     use crate::models::{AnalyzeResult, PlaylistSummary, VideoItem};
 
-    fn store() -> WatchStore {
+    fn sample_store() -> WatchStore {
         decode_store(r#"[{"id":"PL1","title":"First title","url":"https://www.youtube.com/playlist?list=PL1","seenIds":["old"],"autoDownload":true,"format":"mp4","quality":"1080","lastChecked":null}]"#).unwrap()
     }
 
@@ -336,7 +371,7 @@ mod tests {
 
     #[test]
     fn migrates_legacy_and_round_trips_pause_and_directory() {
-        let mut store = store();
+        let mut store = sample_store();
         assert!(!store.paused);
         assert!(!store.items[0].paused);
         assert!(store.items[0].output_dir.is_none());
@@ -350,30 +385,31 @@ mod tests {
 
     #[test]
     fn paused_or_removed_during_probe_does_not_consume_new_videos() {
-        let mut store = store();
+        let mut store = sample_store();
         store.items[0].paused = true;
-        assert!(apply_result(&mut store, "PL1", Some(result())).is_none());
+        let none = HashSet::new();
+        assert!(apply_result(&mut store, "PL1", Some(result()), &none).is_none());
         assert_eq!(store.items[0].seen_ids, ["old"]);
         assert!(store.items[0].last_checked.is_none());
         store.items[0].paused = false;
         store.paused = true;
-        assert!(apply_result(&mut store, "PL1", Some(result())).is_none());
+        assert!(apply_result(&mut store, "PL1", Some(result()), &none).is_none());
         assert_eq!(store.items[0].seen_ids, ["old"]);
         store.paused = false;
         store.items.clear();
-        assert!(apply_result(&mut store, "PL1", Some(result())).is_none());
+        assert!(apply_result(&mut store, "PL1", Some(result()), &none).is_none());
         assert!(store.items.is_empty());
     }
 
     #[test]
     fn resumed_check_keeps_folder_deduplicates_and_restores_playlist_context() {
-        let mut store = store();
+        let mut store = sample_store();
         store.items[0].output_dir = Some("/downloads/First title".into());
         let mut second = store.items[0].clone();
         second.id = "PL2".into();
         second.paused = true;
         store.items.push(second.clone());
-        let notice = apply_result(&mut store, "PL1", Some(result())).unwrap();
+        let notice = apply_result(&mut store, "PL1", Some(result()), &HashSet::new()).unwrap();
         assert_eq!(notice.playlist.title, "Renamed playlist");
         assert_eq!(
             notice.playlist.output_dir.as_deref(),
@@ -384,7 +420,12 @@ mod tests {
         assert_eq!(store.items[0].seen_ids, ["old", "new"]);
         assert_eq!(store.items[1].id, second.id);
         assert!(store.items[1].paused);
-        assert!(apply_result(&mut store, "PL1", Some(result())).is_none());
+        assert!(apply_result(&mut store, "PL1", Some(result()), &HashSet::new()).is_none());
+        let mut again = sample_store();
+        let mut known = HashSet::new();
+        known.insert("new".into());
+        assert!(apply_result(&mut again, "PL1", Some(result()), &known).is_none());
+        assert_eq!(again.items[0].seen_ids, ["old", "new"]);
     }
 
     #[test]

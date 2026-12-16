@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import {
   Check,
   AlertTriangle,
+  Copy,
+  ExternalLink,
   FolderOpen,
   MoreVertical,
   RotateCcw,
@@ -13,6 +15,8 @@ import {
   Pause,
   Play,
 } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api } from "../../lib/tauri";
 import type { DownloadTask } from "../../types";
 import { ProgressBar } from "../common/ProgressBar";
 import {
@@ -22,6 +26,7 @@ import {
   qualityLabel,
 } from "../../lib/formatting";
 import { thumbnailFromId } from "../../lib/validation";
+import { VideoLinkMenu } from "../common/VideoLinkMenu";
 import type { MessageKey } from "../../i18n";
 
 interface QueueItemProps {
@@ -52,6 +57,7 @@ export function QueueItem({
   onHandlePointerDown,
 }: QueueItemProps) {
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  const [linkMenu, setLinkMenu] = useState<{ x: number; y: number } | null>(null);
   const [details, setDetails] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -65,6 +71,11 @@ export function QueueItem({
   const canOpen =
     Boolean(task.outputPath) &&
     (task.status === "completed" || task.status === "skipped");
+  const canUseLink =
+    Boolean(task.url) &&
+    (task.status === "completed" ||
+      task.status === "failed" ||
+      task.status === "skipped");
 
   function openIfReady() {
     if (canOpen && task.outputPath) {
@@ -80,7 +91,7 @@ export function QueueItem({
     }
     const rect = event.currentTarget.getBoundingClientRect();
     const width = 176;
-    const height = 168;
+    const height = canUseLink ? 240 : 168;
     const left = Math.min(
       Math.max(8, rect.right - width),
       window.innerWidth - width - 8,
@@ -129,6 +140,12 @@ export function QueueItem({
       tabIndex={canOpen ? 0 : undefined}
       title={canOpen ? t("openFile") : undefined}
       onClick={openIfReady}
+      onContextMenu={(event) => {
+        if (!canUseLink) return;
+        event.preventDefault();
+        setMenu(null);
+        setLinkMenu({ x: event.clientX, y: event.clientY });
+      }}
       onKeyDown={(event) => {
         if (!canOpen) return;
         if (event.key === "Enter" || event.key === " ") {
@@ -260,6 +277,32 @@ export function QueueItem({
                           <Play size={14} /> {t("resume")}
                         </button>
                       ) : null}
+                      {canUseLink ? (
+                        <>
+                          <button
+                            className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-surface"
+                            onClick={() => {
+                              void api.copyText(task.url).catch(() =>
+                                navigator.clipboard.writeText(task.url),
+                              );
+                              setMenu(null);
+                            }}
+                          >
+                            <Copy size={14} /> {t("copyVideoLink")}
+                          </button>
+                          <button
+                            className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-surface"
+                            onClick={() => {
+                              void openUrl(task.url).catch(() =>
+                                window.open(task.url, "_blank", "noopener"),
+                              );
+                              setMenu(null);
+                            }}
+                          >
+                            <ExternalLink size={14} /> {t("openVideoLink")}
+                          </button>
+                        </>
+                      ) : null}
                       {task.status === "failed" || task.status === "cancelled" ? (
                         <button
                           className="flex w-full items-center gap-2 px-3 py-1.5 hover:bg-surface"
@@ -377,6 +420,15 @@ export function QueueItem({
           ) : null}
         </div>
       </div>
+      {linkMenu ? (
+        <VideoLinkMenu
+          url={task.url}
+          x={linkMenu.x}
+          y={linkMenu.y}
+          t={t}
+          onClose={() => setLinkMenu(null)}
+        />
+      ) : null}
     </article>
   );
 }

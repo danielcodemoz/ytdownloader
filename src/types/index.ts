@@ -131,6 +131,7 @@ export interface AppSettings {
   rightsNoticeAccepted: boolean;
   cardGlow: boolean;
   cardGlowWidth: GlowWidth;
+  launchAtStartup: boolean;
 }
 
 export interface BinaryVersions {
@@ -193,6 +194,8 @@ export interface WatchPlaylistRequest {
   autoDownload: boolean;
   format: MediaFormat;
   quality: QualityOption;
+  outputDir?: string | null;
+  stayAlert?: boolean;
 }
 
 export interface DownloadProgressEvent {
@@ -225,9 +228,10 @@ export interface StartDownloadsRequest {
   videos: VideoItem[];
   format: MediaFormat;
   quality: QualityOption;
+  outputDirectory?: string | null;
 }
 
-export type ScheduleStatus = "pending" | "running" | "completed" | "cancelled";
+export type ScheduleStatus = "pending" | "running" | "completed" | "cancelled" | "failed";
 
 export interface ScheduledDownload {
   id: string;
@@ -235,8 +239,11 @@ export interface ScheduledDownload {
   format: MediaFormat;
   quality: QualityOption;
   videos: VideoItem[];
+  urls?: string[];
+  outputDirectory?: string | null;
   status: ScheduleStatus;
   createdAt: string;
+  error?: string | null;
 }
 
 export interface CreateScheduleRequest {
@@ -244,6 +251,9 @@ export interface CreateScheduleRequest {
   format: MediaFormat;
   quality: QualityOption;
   videos: VideoItem[];
+  urls?: string[];
+  outputDirectory?: string | null;
+  stayAlert?: boolean;
 }
 
 export interface LogEntry {

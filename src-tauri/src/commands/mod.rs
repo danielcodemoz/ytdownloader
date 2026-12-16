@@ -170,6 +170,7 @@ pub fn save_settings(
     settings::save_settings(&app, &settings).map_err(err)?;
     state.manager.set_parallel(settings.parallel_downloads);
     crate::hotkeys::apply(&app, &settings)?;
+    crate::sync_autostart(&app, settings.launch_at_startup);
     Ok(settings)
 }
 
@@ -346,7 +347,12 @@ pub fn watch_playlist(
     state: State<'_, AppState>,
     payload: WatchPlaylistRequest,
 ) -> Result<WatchedPlaylist, String> {
-    watch::upsert_watch(&app, payload, &state.manager.list()).map_err(err)
+    let stay = payload.stay_alert;
+    let saved = watch::upsert_watch(&app, payload, &state.manager.list()).map_err(err)?;
+    if stay {
+        crate::enable_stay_alert(&app);
+    }
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -398,7 +404,12 @@ pub fn create_schedule(
     app: AppHandle,
     payload: CreateScheduleRequest,
 ) -> Result<ScheduledDownload, String> {
-    schedule::create_schedule(&app, payload).map_err(err)
+    let stay = payload.stay_alert;
+    let created = schedule::create_schedule(&app, payload).map_err(err)?;
+    if stay {
+        crate::enable_stay_alert(&app);
+    }
+    Ok(created)
 }
 
 #[tauri::command]
@@ -432,6 +443,11 @@ pub async fn export_link_list(app: AppHandle, urls: Vec<String>) -> Result<Optio
     }
     std::fs::write(&dest, schedule::export_links_text(&urls)).map_err(|e| e.to_string())?;
     Ok(Some(dest.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+pub fn copy_text(text: String) -> Result<(), String> {
+    crate::clipboard::write_clipboard(&text)
 }
 
 #[tauri::command]

@@ -30,18 +30,59 @@ pub fn usable_playlist_title(title: Option<&str>) -> Option<String> {
     }
 }
 
+/// Folder name for a playlist or channel item. Falls back to the playlist id
+/// when YouTube did not give a usable title, so those files never mix with
+/// single videos in the download root.
+pub fn playlist_folder_name(task: &DownloadTask) -> Option<String> {
+    if let Some(title) = usable_playlist_title(task.playlist_title.as_deref()) {
+        return Some(title);
+    }
+    let id = task.playlist_id.as_deref()?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let cleaned = sanitize_filename_component(id);
+    if cleaned.is_empty() { None } else { Some(cleaned) }
+}
+
 pub fn expected_output_dir(settings: &AppSettings, task: &DownloadTask) -> PathBuf {
-    if let Some(dir) = &task.output_dir {
+    if let Some(dir) = task.output_dir.as_deref().filter(|dir| !dir.trim().is_empty()) {
         return PathBuf::from(dir);
     }
     let base = PathBuf::from(&settings.download_directory);
-    let from_playlist = usable_playlist_title(task.playlist_title.as_deref());
-    if let Some(folder) = from_playlist {
-        if settings.create_playlist_folder || task.playlist_id.is_some() {
+    if task.playlist_id.is_some() || settings.create_playlist_folder {
+        if let Some(folder) = playlist_folder_name(task) {
             return base.join(folder);
         }
     }
     base
+}
+
+/// Where one queued video is written.
+/// A watched channel/playlist keeps its pinned folder.
+/// A chosen schedule folder is the root: singles go there, and each playlist
+/// gets its own subfolder. Otherwise the settings download directory is used.
+pub fn task_output_directory(
+    settings: &AppSettings,
+    task: &DownloadTask,
+    watched_dir: Option<&str>,
+    override_dir: Option<&str>,
+) -> PathBuf {
+    if let Some(dir) = watched_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    if let Some(dir) = override_dir.map(str::trim).filter(|dir| !dir.is_empty()) {
+        let base = PathBuf::from(dir);
+        if task.playlist_id.is_some() {
+            if let Some(folder) = playlist_folder_name(task) {
+                return base.join(folder);
+            }
+        }
+        return base;
+    }
+    let mut bare = task.clone();
+    bare.output_dir = None;
+    expected_output_dir(settings, &bare)
 }
 
 pub fn quality_filename_tag(quality: &str) -> String {
@@ -308,6 +349,7 @@ pub(crate) mod tests {
             rights_notice_accepted: false,
         card_glow: true,
         card_glow_width: "medium".into(),
+        launch_at_startup: false,
         }
     }
 
@@ -369,6 +411,50 @@ pub(crate) mod tests {
         item.quality = "720".into();
         let path = build_output_path(&settings(true), &item);
         assert!(path.ends_with("01 - Video [%(id)s] [720p].%(ext)s"));
+    }
+
+    #[test]
+    fn mixed_single_and_playlists_keep_separate_folders() {
+        let prefs = settings(true);
+        let mut single = task(None, None);
+        single.playlist_id = None;
+        single.playlist_title = None;
+        single.playlist_index = None;
+        let mut first = task(Some("Course A"), Some(1));
+        first.playlist_id = Some("PLa".into());
+        let mut second = task(Some("Course B"), Some(4));
+        second.playlist_id = Some("PLb".into());
+        second.video_id = "other".into();
+        let single_dir = expected_output_dir(&prefs, &single);
+        let first_dir = expected_output_dir(&prefs, &first);
+        let second_dir = expected_output_dir(&prefs, &second);
+        let root = PathBuf::from(r"C:\Users\User\Downloads");
+        assert_eq!(single_dir, root);
+        assert_eq!(first_dir, root.join("Course A"));
+        assert_eq!(second_dir, root.join("Course B"));
+        assert_ne!(first_dir, second_dir);
+        assert!(!build_output_path(&prefs, &single).contains("Course"));
+        let mut untitled = task(Some("NA"), Some(2));
+        untitled.playlist_id = Some("PLbare".into());
+        let bare = expected_output_dir(&prefs, &untitled);
+        assert_ne!(bare, single_dir);
+        assert!(bare.ends_with("PLbare"));
+        let chosen = task_output_directory(
+            &prefs,
+            &first,
+            None,
+            Some(r"D:\Scheduled"),
+        );
+        assert_eq!(chosen, PathBuf::from(r"D:\Scheduled").join("Course A"));
+        let pinned = task_output_directory(
+            &prefs,
+            &first,
+            Some(r"D:\Channel"),
+            Some(r"D:\Scheduled"),
+        );
+        assert_eq!(pinned, PathBuf::from(r"D:\Channel"));
+        let single_chosen = task_output_directory(&prefs, &single, None, Some(r"D:\Scheduled"));
+        assert_eq!(single_chosen, PathBuf::from(r"D:\Scheduled"));
     }
 
     #[test]

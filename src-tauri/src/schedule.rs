@@ -8,7 +8,9 @@ use uuid::Uuid;
 
 use crate::downloader::queue::DownloadManager;
 use crate::errors::AppError;
-use crate::models::{CreateScheduleRequest, ScheduleStatus, ScheduledDownload, StartDownloadsRequest};
+use crate::models::{
+    CreateScheduleRequest, ScheduleStatus, ScheduledDownload, StartDownloadsRequest, VideoItem,
+};
 
 fn schedules_path(app: &AppHandle) -> Result<PathBuf, AppError> {
     let dir = app
@@ -35,9 +37,29 @@ pub fn save_schedules(app: &AppHandle, items: &[ScheduledDownload]) -> Result<()
     Ok(())
 }
 
+pub fn parse_schedule_urls(text: &str) -> Result<Vec<String>, AppError> {
+    let urls = crate::sites::extract_supported_urls(text);
+    if urls.is_empty() {
+        return Err(AppError::Message(
+            "Add at least one supported video, playlist or channel link.".into(),
+        ));
+    }
+    Ok(urls)
+}
+
+pub fn is_due(starts_at: &str, now: DateTime<Local>, status: &ScheduleStatus) -> bool {
+    if *status != ScheduleStatus::Pending {
+        return false;
+    }
+    let Ok(when) = DateTime::parse_from_rfc3339(starts_at.trim()) else {
+        return false;
+    };
+    when.with_timezone(&Local) <= now
+}
+
 pub fn create_schedule(
     app: &AppHandle,
-    request: CreateScheduleRequest,
+    mut request: CreateScheduleRequest,
 ) -> Result<ScheduledDownload, AppError> {
     let when = DateTime::parse_from_rfc3339(request.starts_at.trim())
         .map_err(|_| AppError::Message("Choose a valid date and time.".into()))?;
@@ -47,16 +69,27 @@ pub fn create_schedule(
         ));
     }
     if request.videos.is_empty() {
-        return Err(AppError::Message("Select at least one video.".into()));
+        request.urls = parse_schedule_urls(&request.urls.join("\n"))?;
+    } else if !request.urls.is_empty() {
+        request.urls = parse_schedule_urls(&request.urls.join("\n")).unwrap_or_default();
     }
+    let output_directory = request
+        .output_directory
+        .as_deref()
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+        .map(ToString::to_string);
     let entry = ScheduledDownload {
         id: Uuid::new_v4().to_string(),
         starts_at: when.to_rfc3339(),
         format: request.format,
         quality: request.quality,
         videos: request.videos,
+        urls: request.urls,
+        output_directory,
         status: ScheduleStatus::Pending,
         created_at: Local::now().to_rfc3339(),
+        error: None,
     };
     let mut items = load_schedules(app);
     items.insert(0, entry.clone());
@@ -92,39 +125,100 @@ pub fn export_filename() -> String {
     format!("ytDownloader - {}.txt", Local::now().format("%d-%m-%Y"))
 }
 
-pub fn fire_due(app: &AppHandle, manager: &DownloadManager) -> usize {
+fn selectable(mut video: VideoItem) -> VideoItem {
+    video.selected = true;
+    video
+}
+
+async fn resolve_videos(app: &AppHandle, item: &ScheduledDownload) -> Result<Vec<VideoItem>, String> {
+    if !item.videos.is_empty() {
+        let ready: Vec<VideoItem> = item
+            .videos
+            .iter()
+            .filter(|video| video.available)
+            .cloned()
+            .map(selectable)
+            .collect();
+        if ready.is_empty() {
+            return Err("None of the scheduled videos can be downloaded.".into());
+        }
+        return Ok(ready);
+    }
+    let result = crate::downloader::metadata::MetadataService::analyze(
+        app,
+        item.urls.clone(),
+        Vec::new(),
+    )
+    .await
+    .map_err(|error| error.user_message())?;
+    let ready: Vec<VideoItem> = result
+        .videos
+        .into_iter()
+        .filter(|video| video.available)
+        .map(selectable)
+        .collect();
+    if ready.is_empty() {
+        let reason = result
+            .warnings
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| "No videos were found for the scheduled links.".into());
+        return Err(reason);
+    }
+    Ok(ready)
+}
+
+pub async fn fire_due(app: &AppHandle, manager: &DownloadManager) -> usize {
     let mut items = load_schedules(app);
     let now = Local::now();
+    let due: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| is_due(&item.starts_at, now, &item.status))
+        .map(|(index, _)| index)
+        .collect();
+    if due.is_empty() {
+        return 0;
+    }
     let mut started = 0usize;
-    for item in items.iter_mut() {
-        if item.status != ScheduleStatus::Pending {
-            continue;
+    for index in due {
+        let snapshot = items[index].clone();
+        items[index].status = ScheduleStatus::Running;
+        items[index].error = None;
+        match resolve_videos(app, &snapshot).await {
+            Ok(videos) => {
+                let queued = manager.enqueue(StartDownloadsRequest {
+                    videos,
+                    format: snapshot.format.clone(),
+                    quality: snapshot.quality.clone(),
+                    output_directory: snapshot.output_directory.clone(),
+                });
+                if queued.is_empty() {
+                    items[index].status = ScheduleStatus::Failed;
+                    items[index].error = Some(
+                        "Those videos are already in the download queue.".into(),
+                    );
+                } else {
+                    items[index].status = ScheduleStatus::Completed;
+                    items[index].error = None;
+                    started += 1;
+                }
+            }
+            Err(error) => {
+                items[index].status = ScheduleStatus::Failed;
+                items[index].error = Some(error.clone());
+                crate::show_notification(&app, "Scheduled download failed", &error);
+            }
         }
-        let Ok(when) = DateTime::parse_from_rfc3339(&item.starts_at) else {
-            continue;
-        };
-        if when.with_timezone(&Local) > now {
-            continue;
-        }
-        item.status = ScheduleStatus::Running;
-        manager.enqueue(StartDownloadsRequest {
-            videos: item.videos.clone(),
-            format: item.format.clone(),
-            quality: item.quality.clone(),
-        });
-        item.status = ScheduleStatus::Completed;
-        started += 1;
     }
-    if started > 0 {
-        let _ = save_schedules(app, &items);
-    }
+    let _ = save_schedules(app, &items);
     started
 }
 
 pub fn spawn_schedule_loop(app: AppHandle, manager: Arc<DownloadManager>) {
     tauri::async_runtime::spawn(async move {
         loop {
-            let started = fire_due(&app, &manager);
+            let started = fire_due(&app, &manager).await;
             if started > 0 {
                 let _ = app.emit("schedule://updated", ());
                 crate::show_notification(
@@ -150,6 +244,31 @@ mod tests {
         let name = export_filename();
         assert!(name.starts_with("ytDownloader - "));
         assert!(name.ends_with(".txt"));
+    }
+
+    #[test]
+    fn due_check_accepts_only_pending_times_that_have_arrived() {
+        let past = "2000-01-01T00:00:00+00:00";
+        let future = "2999-01-01T00:00:00+00:00";
+        let now = Local::now();
+        assert!(is_due(past, now, &ScheduleStatus::Pending));
+        assert!(!is_due(future, now, &ScheduleStatus::Pending));
+        assert!(!is_due(past, now, &ScheduleStatus::Completed));
+        assert!(!is_due(past, now, &ScheduleStatus::Cancelled));
+        assert!(!is_due("not-a-date", now, &ScheduleStatus::Pending));
+    }
+
+    #[test]
+    fn schedule_urls_keep_channels_playlists_and_singles() {
+        let urls = parse_schedule_urls(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ\nhttps://www.youtube.com/@SomeChannel/videos\nhttps://youtu.be/dQw4w9WgXcQ\nhttps://vimeo.com/123456789\nnot a link",
+        )
+        .unwrap();
+        assert!(urls.iter().any(|url| url.contains("watch?v=dQw4w9WgXcQ")));
+        assert!(urls.iter().any(|url| url.contains("@SomeChannel")));
+        assert!(urls.iter().any(|url| url.contains("vimeo.com")));
+        assert_eq!(urls.iter().filter(|url| url.contains("dQw4w9WgXcQ")).count(), 1);
+        assert!(parse_schedule_urls("hello").is_err());
     }
 
     #[test]

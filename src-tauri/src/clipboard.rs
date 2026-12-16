@@ -27,3 +27,14 @@ pub fn spawn_clipboard_watcher(app: AppHandle) {
 fn read_clipboard() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
 }
+
+pub fn write_clipboard(text: &str) -> Result<(), String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+    clipboard
+        .set_text(text.to_string())
+        .map_err(|error| error.to_string())?;
+    // X11 drops the clipboard when this handle is destroyed. Windows copies immediately.
+    #[cfg(not(windows))]
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    Ok(())
+}

@@ -53,6 +53,7 @@ pub fn default_settings(app: &AppHandle) -> AppSettings {
         rights_notice_accepted: false,
         card_glow: true,
         card_glow_width: "thick".into(),
+        launch_at_startup: false,
     }
 }
 

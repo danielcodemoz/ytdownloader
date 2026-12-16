@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { FileDown, FolderOpen, RotateCcw, Search, Trash2 } from "lucide-react";
 import type { HistoryItem } from "../../types";
 import { Modal } from "../common/Modal";
+import { VideoLinkMenu } from "../common/VideoLinkMenu";
 import { extractVideoId, thumbnailFromId, tryParseUrl } from "../../lib/validation";
 import type { MessageKey } from "../../i18n";
 
@@ -50,6 +51,7 @@ export function HistoryView({
   t,
 }: HistoryViewProps) {
   const [query, setQuery] = useState("");
+  const [linkMenu, setLinkMenu] = useState<{ url: string; x: number; y: number } | null>(null);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return items;
@@ -102,6 +104,14 @@ export function HistoryView({
               <article
                 key={item.id}
                 className="flex gap-3 rounded-xl border border-border bg-surface-2 p-3"
+                onContextMenu={(event) => {
+                  if (!item.url) return;
+                  if (item.status !== "completed" && item.status !== "failed" && item.status !== "skipped") {
+                    return;
+                  }
+                  event.preventDefault();
+                  setLinkMenu({ url: item.url, x: event.clientX, y: event.clientY });
+                }}
               >
                 {thumb ? (
                   <img
@@ -146,6 +156,15 @@ export function HistoryView({
           })}
         </div>
       )}
+      {linkMenu ? (
+        <VideoLinkMenu
+          url={linkMenu.url}
+          x={linkMenu.x}
+          y={linkMenu.y}
+          t={t}
+          onClose={() => setLinkMenu(null)}
+        />
+      ) : null}
     </Modal>
   );
 }
