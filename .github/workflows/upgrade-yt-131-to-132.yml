@@ -1,0 +1,38 @@
+name: Windows · actualização 1.3.1 para 1.3.2
+on:
+  push:
+    branches: [codex/upgrade-yt-131-to-132]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install both official packages in the same directory
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $dest = Join-Path $env:RUNNER_TEMP 'ProductReview'
+          function Confirm-Upgrade($url, $hash, $version) {
+            $exe = Join-Path $env:RUNNER_TEMP "installer-$version.exe"
+            curl.exe --proto '=https' --proto-redir '=https' --retry 3 -fsSL $url -o $exe
+            if ($LASTEXITCODE -or (Get-FileHash $exe).Hash -ne $hash) {throw 'Download failed verification'}
+            $p = Start-Process -FilePath $exe -ArgumentList '/S',"/D=$dest" -WindowStyle Hidden -PassThru -Wait
+            if ($p.ExitCode -ne 0) {throw "Setup result $($p.ExitCode)"}
+            $app = Get-ChildItem "$dest/*.exe" | Where-Object { $_.VersionInfo.ProductVersion -like "$version*" -and $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+            if (!$app) {throw 'Installed version mismatch'}
+            Write-Output "OK installed $version"
+            if ($version -eq '1.3.2') {
+              $cfg=(Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater
+              $image=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($app.FullName))
+              if (!$image.Contains($cfg.pubkey)) {throw 'Unexpected embedded identity'}
+              foreach($location in $cfg.endpoints){ if (!$image.Contains($location)) {throw 'Endpoint missing'} }
+              Write-Output 'OK updater identity and both endpoints in installed executable'
+            }
+          }
+          Confirm-Upgrade 'https://youtubedownloader.danielpro.dev/packages/ytDownloader_1.3.1_x64-setup.exe' '8f7bc5c8a737e44924452ff681da53cfdc1746616561aa5d395ddf8498048415' '1.3.1'
+          Confirm-Upgrade 'https://github.com/danielcodemoz/ytdownloader/releases/download/v1.3.2/ytDownloader_1.3.2_x64-setup.exe' 'accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818' '1.3.2'
