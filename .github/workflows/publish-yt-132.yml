@@ -1,0 +1,67 @@
+name: Validar e publicar o canal assinado do ytDownloader
+on:
+  push:
+    branches: [codex/publish-yt-132]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.repository == 'danielcodemoz/ytdownloader' && github.actor == 'danielcodemoz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the public website, the release binary and the updater signature
+        run: |
+          set -euo pipefail
+          get() { curl --proto '=https' --proto-redir '=https' --retry 2 -fsSL "$1" -o "$2"; }
+          for n in {1..28}; do
+            if get https://youtubedownloader.danielpro.dev/version.json list && jq -e '.releases[0].version=="1.3.2"' list >/dev/null && get https://youtubedownloader.danielpro.dev/updates/latest-v2.json live; then break; fi
+            sleep 10
+          done
+          get https://youtubedownloader.danielpro.dev/ home
+          grep -Fq '/packages/ytDownloader_1.3.2_x64-setup.exe' home
+          jq -e '.releases[0]|.version=="1.3.2" and .bytes==87853879 and .file=="/packages/ytDownloader_1.3.2_x64-setup.exe" and .sha256=="accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818"' list
+          jq -e '.version=="1.3.2" and .platforms["windows-x86_64"].url=="https://youtubedownloader.danielpro.dev/packages/ytDownloader_1.3.2_x64-setup.exe"' live
+          jq -e '.version=="1.3.2" and .platforms["windows-x86_64"].url=="https://github.com/danielcodemoz/ytdownloader/releases/download/v1.3.2/ytDownloader_1.3.2_x64-setup.exe"' public132/latest-v2.json
+          cmp <(jq -r '.platforms["windows-x86_64"].signature' live) <(jq -r '.platforms["windows-x86_64"].signature' public132/latest-v2.json)
+          get 'https://youtubedownloader.danielpro.dev/packages/ytDownloader_1.3.2_x64-setup.exe' site.exe
+          get 'https://github.com/danielcodemoz/ytdownloader/releases/download/v1.3.2/ytDownloader_1.3.2_x64-setup.exe' github.exe
+          echo 'accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818  site.exe' | sha256sum -c -
+          cmp github.exe site.exe
+          echo "OK website and Github installers match"
+          jq -r '.platforms["windows-x86_64"].signature' live | base64 -d > signature.txt
+          jq -r '.plugins.updater.pubkey' src-tauri/tauri.conf.json | base64 -d > public.txt
+          mkdir -p check/src
+          cp public132/check.rs check/src/main.rs
+          printf '%s\n' '[package]' 'name="check_distribution"' 'version="0.1.0"' 'edition="2021"' '[dependencies]' 'minisign-verify="=0.3.0"' > check/Cargo.toml
+          cargo run -q --manifest-path check/Cargo.toml -- public.txt signature.txt site.exe
+  promote:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish checked files and preserve the legacy channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view v1.3.2 --json assets,isPrerelease > assets.json
+          jq -e '.isPrerelease and any(.assets[]; .name=="ytDownloader_1.3.2_x64-setup.exe" and .size==87853879 and .digest=="sha256:accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818")' assets.json
+          cd public132
+          curl --proto '=https' --proto-redir '=https' --retry 3 -fsSL https://github.com/danielcodemoz/ytdownloader/releases/download/v1.3.0/latest.json -o latest.json
+          echo 'c35bbd628339a4e3d4ef7ee5d56db6192d84e25b3a2ed4c3ef81d41c7242f007  latest.json' | sha256sum -c -
+          jq -rj '.platforms["windows-x86_64"].signature' latest-v2.json > ytDownloader_1.3.2_x64-setup.exe.sig
+          for asset in latest.json latest-v2.json ytDownloader_1.3.2_x64-setup.exe.sig; do
+            if ! jq -e --arg file "$asset" 'any(.assets[]; .name==$file)' ../assets.json > /dev/null; then gh release upload v1.3.2 "$asset"; fi
+            gh release download v1.3.2 -p "$asset" -D confirm
+            cmp "confirm/$asset" "$asset"
+          done
+          gh release edit v1.3.2 --prerelease=false --latest --notes 'Windows x64 · Para versões até 1.3.1, instala a 1.3.2 pelo website ou DanielPro App Center uma vez. A aplicação passa a verificar as próximas actualizações com a nova identidade. A assinatura Tauri é para o actualizador, sem Authenticode. SHA-256 accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818'
+          echo 'OK v1.3.2 latest'
