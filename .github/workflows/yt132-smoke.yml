@@ -1,0 +1,23 @@
+name: ytDownloader · teste da interface de actualização
+on:
+  push:
+    branches: [codex/yt-132-smoke]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+      - name: Exercise updater UI with simulated native responses
+        run: |
+          npm install --prefix "$RUNNER_TEMP/preview" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          python3 -m http.server --directory dist 8123 --bind 127.0.0.1 > "$RUNNER_TEMP/ui.log" 2>&1 &
+          NODE_PATH="$RUNNER_TEMP/preview/node_modules" node preview.cjs
