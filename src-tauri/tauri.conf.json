@@ -65,6 +65,9 @@
     ],
     "windows": {
       "nsis": {
+        "headerImage": "installer/dp-header.bmp",
+        "sidebarImage": "installer/dp-sidebar.bmp",
+        "uninstallerHeaderImage": "installer/dp-header.bmp",
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico"
