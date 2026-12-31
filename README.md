@@ -4,7 +4,7 @@ Lightweight Windows desktop downloader built with Tauri v2, React and Rust, with
 
 Website and installers: https://youtubedownloader.danielpro.dev
 
-## Features (v1.3.0)
+## Features (v1.3.2)
 
 ### Downloads
 - **One paste box:** paste a link (Ctrl+V), press Enter, pick videos, download. Shift+Enter adds more links.
@@ -37,7 +37,7 @@ Website and installers: https://youtubedownloader.danielpro.dev
 - Arguments are built safely: no shell, absolute paths only, an allowlist of output extensions, and the input is never overwritten.
 
 ### App updates
-- On startup, and from About → **Check for updates**, the app asks GitHub Releases first (`https://github.com/danielcodemoz/ytdownloader/releases/latest/download/latest.json`) and then `https://youtubedownloader.danielpro.dev/updates/latest.json`.
+- On startup, and from About → **Check for updates**, the app asks GitHub Releases first (`https://github.com/danielcodemoz/ytdownloader/releases/latest/download/latest-v2.json`) and then `https://youtubedownloader.danielpro.dev/updates/latest-v2.json`.
 - **Install update** downloads the signed installer and restarts the app. A failed check never blocks the app.
 
 ## Development
@@ -77,48 +77,13 @@ start ytdownloader://add?url=https%3A%2F%2Fexample.com%2Fvideo
 
 ## Release (Windows) with auto-update
 
-The updater only installs files signed with the minisign key pair. **Never commit the private key.** `*.key` and `*.key.pub` are in `.gitignore`. The public key already in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`) is safe to commit. Do not generate a new key in CI or in the repository.
+Version 1.3.2 starts a new signing identity. Users of 1.3.1 or earlier must install once from the website or DanielPro App Center. Never serve v2 signatures via the legacy latest.json path.
 
-### Secret Daniel must add
-
-On GitHub: **Settings → Secrets and variables → Actions** for `danielcodemoz/ytdownloader`.
-
-| Secret | What to paste |
-|---|---|
-| `TAURI_SIGNING_PRIVATE_KEY` | The entire private key file (`%USERPROFILE%\.tauri\ytdownloader.key`), including the comment lines. This must be the key that matches the pubkey already in `tauri.conf.json`. |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password chosen when that key was created. |
-
-If that private key is not on disk, the committed pubkey cannot sign updates. Generate a new pair **on your PC**, then replace only the pubkey:
-
-```powershell
-npm run tauri signer generate -- -w $env:USERPROFILE\.tauri\ytdownloader.key
-```
-
-Copy the contents of `ytdownloader.key.pub` into `plugins.updater.pubkey`, commit that public key, and store the private key and password as the secrets above. Installed copies of older builds will not accept the new signature until the user installs one build by hand.
-
-### Publish a release
-
-The Windows NSIS build stays on your PC (bundled yt-dlp, FFmpeg, and any Authenticode certificate). The updater signature is separate from Authenticode.
-
-1. Build with the key loaded:
-   ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $env:USERPROFILE\.tauri\ytdownloader.key -Raw
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = Read-Host "Key password"
-   npm run tauri build
-   ```
-   `bundle.createUpdaterArtifacts` makes `tauri build` stop when the private key is missing. For an unsigned test build:
-   ```powershell
-   npm run tauri build -- --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'
-   ```
-2. From `src-tauri/target/release/bundle/nsis/`, take the installer, its `.sig` file, and `latest.json`. For v1.3.0 those names are `ytDownloader_1.3.0_x64-setup.exe` and `ytDownloader_1.3.0_x64-setup.exe.sig`.
-3. Open `latest.json` and set `platforms.windows-x86_64.url` to the GitHub asset URL you are about to create, for example `https://github.com/danielcodemoz/ytdownloader/releases/download/v1.3.0/ytDownloader_1.3.0_x64-setup.exe`. `signature` must be the full text of the `.sig` file. `version` must be higher than the build users already have.
-4. Create a **published** GitHub Release tagged `v1.3.0` (a draft is not served as `releases/latest`). Upload the installer, the `.sig` file, and `latest.json`. The in-app updater reads `https://github.com/danielcodemoz/ytdownloader/releases/latest/download/latest.json`.
-5. Optional: also copy `latest.json` to `updates/latest.json` on the website, with `url` pointing at either the GitHub asset or `/download/ytDownloader_1.3.0_x64-setup.exe`. The app tries GitHub first and the website second.
-6. Point the website download button at the new installer in `version.json` only after that file is actually uploaded.
-
-`.github/workflows/release.yml` does the same publish when you push a `v*` tag, if the two secrets exist. It opens a **draft** release. Publish the draft for the updater to see it. The workflow is not a substitute for Authenticode signing.
-
-If the private key is lost, installed copies can no longer auto-update. Users would have to install a new build by hand, so back the key up.
+1. Run Release on the reviewed commit. It tests the app and uploads a Windows setup artifact for detached signing. The runner has no private signing material.
+2. Verify SHA-256 against the build log and sign that exact EXE locally with Tauri signer. Verify the signature against the public key in src-tauri/tauri.conf.json before publishing.
+3. Stage the EXE on a prerelease tagged v<version>. Attach the matching .exe.sig and latest-v2.json with version, notes, pub_date and platforms.windows-x86_64 containing signature and the immutable HTTPS release asset URL.
+4. Publish the same EXE and signed manifest under /updates/latest-v2.json on the website using the website package URL. Check the downloaded bytes and signature, then promote the GitHub release to latest. Keep a copy of the last compatible legacy latest.json on each release.
+5. Check both endpoints and update the App Center catalogue with the verified hash and byte count. Never replace a released binary in place.
 
 ## Legal
 

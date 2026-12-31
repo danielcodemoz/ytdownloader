@@ -1,3 +1,4 @@
+import { version as buildVersion } from "../package.json";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AnalyzeResult,
@@ -1120,7 +1121,7 @@ export default function App() {
         queueCount={tasks.length}
         watchCount={watched.length}
         scheduleCount={schedules.filter((item) => item.status === "pending").length}
-        appVersion={versions?.appVersion ?? "1.3.0"}
+        appVersion={versions?.appVersion ?? buildVersion}
         theme={resolvedTheme(settings?.theme ?? "dark")}
         onToggleTheme={() => {
           if (!settings) return;

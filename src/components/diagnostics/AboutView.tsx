@@ -1,3 +1,4 @@
+import { version as buildVersion } from "../../../package.json";
 import type { AppUpdateInfo, BinaryVersions } from "../../types";
 import { Modal } from "../common/Modal";
 import { AppLogo } from "../common/AppLogo";
@@ -68,7 +69,7 @@ export function AboutView({
       </div>
 
       <div className="mx-auto mt-6 max-w-md divide-y divide-border rounded-lg border border-border px-4">
-        <InfoRow label={t("appVersion")} value={versions?.appVersion ?? "1.3.0"} />
+        <InfoRow label={t("appVersion")} value={versions?.appVersion ?? buildVersion} />
         <InfoRow
           label="yt-dlp"
           value={shortToolVersion(versions?.ytdlp.version) ?? t("missing")}
