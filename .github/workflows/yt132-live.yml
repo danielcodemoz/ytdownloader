@@ -1,0 +1,45 @@
+name: Verificação final · ytDownloader 1.3.2
+on:
+  push:
+    branches: [codex/yt132-live]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Conferir publicação por HTTPS
+        run: |
+          set -euo pipefail
+          get() { curl --proto '=https' --proto-redir '=https' --retry 2 -fsSL "$1" -o "$2"; }
+          ghurl='https://github.com/danielcodemoz/ytdownloader/releases/latest/download'
+          web='https://youtubedownloader.danielpro.dev'
+          for n in {1..28}; do
+            get https://danielpro.dev/app-catalogue.php catalogue.json
+            if jq -e '[.[]|select(.app=="youtubedownloader" and .package.version=="1.3.2")]|length==1' catalogue.json >/dev/null && get "$ghurl/latest-v2.json" gh.json; then break; fi
+            sleep 10
+          done
+          jq -e '[.[]|select(.app=="youtubedownloader" and .paused==false and .platform=="windows" and .package.version=="1.3.2" and .package.url=="https://youtubedownloader.danielpro.dev/packages/ytDownloader_1.3.2_x64-setup.exe" and .package.sha256=="accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818" and .package.bytes==87853879 and (.package.notes|length)>25)]|length==1' catalogue.json
+          echo 'OK App Center 1.3.2 notes, file, hash, size'
+          get "$web/updates/latest-v2.json" web.json
+          get "$web/version.json" list.json
+          get "$web/" page
+          grep -Fq '/packages/ytDownloader_1.3.2_x64-setup.exe' page
+          jq -e '.releases[0].version=="1.3.2" and .releases[0].sha256=="accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818"' list.json
+          get "$ghurl/ytDownloader_1.3.2_x64-setup.exe.sig" detached
+          for channel in gh web; do
+            jq -e '.version=="1.3.2"' "$channel.json"
+            jq -rj '.platforms["windows-x86_64"].signature' "$channel.json" | cmp - detached
+            url=$(jq -r '.platforms["windows-x86_64"].url' "$channel.json")
+            if [[ "$channel" == "gh" ]]; then test "$url" = 'https://github.com/danielcodemoz/ytdownloader/releases/download/v1.3.2/ytDownloader_1.3.2_x64-setup.exe'; else test "$url" = 'https://youtubedownloader.danielpro.dev/packages/ytDownloader_1.3.2_x64-setup.exe'; fi
+            get "$url" "$channel.exe"
+            echo "accd95a9f59da0c99884d22888db4dfe90fad65cdc3f05ae1376ebf091cad818  $channel.exe" | sha256sum -c -
+            echo "OK $channel 1.3.2 updater signature, URL and binary"
+          done
+          get "$ghurl/latest.json" legacy-gh
+          get "$web/updates/latest.json" legacy-web
+          echo 'c35bbd628339a4e3d4ef7ee5d56db6192d84e25b3a2ed4c3ef81d41c7242f007  legacy-gh' | sha256sum -c -
+          jq -e '.version=="1.3.0"' legacy-web
+          cmp <(jq -r '.platforms["windows-x86_64"].signature' legacy-web) <(jq -r '.platforms["windows-x86_64"].signature' legacy-gh)
+          echo "OK legacy manifests 1.3.0"
