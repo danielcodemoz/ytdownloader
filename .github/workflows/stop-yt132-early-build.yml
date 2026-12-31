@@ -1,0 +1,19 @@
+name: Stop superseded build 52978639131
+on:
+  push:
+    branches: [codex/stop-yt132-early-build]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cancel:
+    if: github.repository == 'danielcodemoz/ytdownloader' && github.actor == 'danielcodemoz'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel only the superseded candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api repos/$GITHUB_REPOSITORY/actions/runs/52978639131 --jq .head_sha)" = "8c5ecc555e6d0dc3c51b1759b61a447f8de3db7c"
+          gh run cancel 52978639131 -R "$GITHUB_REPOSITORY"
